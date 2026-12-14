@@ -7,6 +7,9 @@ import httpx
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import StreamingResponse, JSONResponse
 import uvicorn
+import litellm
+litellm.telemetry = False
+litellm.suppress_debug_info = True
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("engine")
@@ -53,8 +56,15 @@ async def start(which):
             try:
                 if (await client.get(url)).is_success:
                     if which == "ollama":
-                        pull = await asyncio.create_subprocess_exec("ollama","pull",fallback)
-                        if await asyncio.wait_for(pull.wait(), timeout) != 0: raise RuntimeError("Ollama pull failed")
+                        show = await client.post("http://127.0.0.1:11434/api/show", json={"model": fallback})
+                        if not show.is_success:
+                            pull = await asyncio.create_subprocess_exec("ollama","pull",fallback)
+                            try:
+                                if await asyncio.wait_for(pull.wait(), timeout) != 0: raise RuntimeError("Ollama pull failed")
+                            finally:
+                                if pull.returncode is None:
+                                    pull.kill()
+                                    await pull.wait()
                     engine = which
                     log.info("Active engine=%s model=%s", which, primary if which=="vllm" else fallback)
                     return
@@ -62,6 +72,9 @@ async def start(which):
             await asyncio.sleep(2)
     await stop()
     raise RuntimeError("Engine failed to start")
+
+def engine_order(now, retry_at):
+    return ["vllm","ollama"] if now >= retry_at else ["ollama","vllm"]
 
 @asynccontextmanager
 async def lifespan(app):
@@ -86,13 +99,22 @@ async def chat(request: Request):
     client = httpx.AsyncClient(timeout=httpx.Timeout(600, connect=10))
     response = None
     try:
-        order = ["vllm","ollama"] if time.monotonic() >= cooldown else ["ollama","vllm"]
+        order = engine_order(time.monotonic(), cooldown)
         for which in order:
             try:
                 await start(which)
                 payload = dict(body)
                 payload["model"] = alias if which=="vllm" else fallback
                 url = "http://127.0.0.1:8000/v1/chat/completions" if which=="vllm" else "http://127.0.0.1:11434/v1/chat/completions"
+                if not body.get("stream"):
+                    # LiteLLM normalizes non-streaming OpenAI-compatible responses.
+                    try:
+                        result = await litellm.acompletion(model="openai/"+payload.pop("model"), api_base=url.rsplit("/chat/completions",1)[0], api_key="local-only", num_retries=0, timeout=600, **payload)
+                    except (litellm.APIConnectionError, litellm.ServiceUnavailableError, litellm.Timeout, litellm.RateLimitError, litellm.InternalServerError) as exc:
+                        raise RuntimeError("Inference unavailable") from exc
+                    await client.aclose()
+                    lock.release()
+                    return JSONResponse(result.model_dump(mode="json"), headers={"X-Inference-Engine":which})
                 response = await client.send(client.build_request("POST",url,json=payload),stream=True)
                 if response.status_code >= 500 or response.status_code == 429:
                     await response.aclose()
