@@ -7,9 +7,6 @@ import httpx
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import StreamingResponse, JSONResponse
 import uvicorn
-import litellm
-litellm.telemetry = False
-litellm.suppress_debug_info = True
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("engine")
@@ -106,15 +103,6 @@ async def chat(request: Request):
                 payload = dict(body)
                 payload["model"] = alias if which=="vllm" else fallback
                 url = "http://127.0.0.1:8000/v1/chat/completions" if which=="vllm" else "http://127.0.0.1:11434/v1/chat/completions"
-                if not body.get("stream"):
-                    # LiteLLM normalizes non-streaming OpenAI-compatible responses.
-                    try:
-                        result = await litellm.acompletion(model="openai/"+payload.pop("model"), api_base=url.rsplit("/chat/completions",1)[0], api_key="local-only", num_retries=0, timeout=600, **payload)
-                    except (litellm.APIConnectionError, litellm.ServiceUnavailableError, litellm.Timeout, litellm.RateLimitError, litellm.InternalServerError) as exc:
-                        raise RuntimeError("Inference unavailable") from exc
-                    await client.aclose()
-                    lock.release()
-                    return JSONResponse(result.model_dump(mode="json"), headers={"X-Inference-Engine":which})
                 response = await client.send(client.build_request("POST",url,json=payload),stream=True)
                 if response.status_code >= 500 or response.status_code == 429:
                     await response.aclose()

@@ -1,5 +1,5 @@
 # RunPod AI stack
-Private AnythingLLM deployment with vLLM primary, Ollama fallback and serialized gateway. LiteLLM normalizes non-streaming requests; streaming uses direct OpenAI-compatible proxying. No cloud LLM is configured.
+Private AnythingLLM deployment with vLLM primary, Ollama fallback and serialized gateway. Both streaming and non-streaming requests use direct OpenAI-compatible proxying. No cloud LLM is configured.
 
 ## Deployment (not yet GPU validated)
 Image: ghcr.io/zero140200/runpod-ai-stack:latest. Use private registry credentials with read:packages, never commit credentials. Suggested 80 GB container disk, 250 GB network volume at /workspace, expose only HTTP 3001. Keep 4000, 8000 and 11434 private. Configure AnythingLLM authentication before uploading data; restrict access via trusted private access controls. Do not assume a proxy URL is private. Use native embeddings and LanceDB, verify UI settings and persistence. Never upload case files to GitHub.
