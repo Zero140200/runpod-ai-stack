@@ -3,7 +3,7 @@ USER root
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates python3 python3-venv zstd supervisor && rm -rf /var/lib/apt/lists/*
 RUN curl -fsSL https://ollama.com/install.sh | sh
 RUN curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
-RUN uv venv --python 3.12 /opt/inference && uv pip install --python /opt/inference/bin/python vllm fastapi uvicorn httpx
+RUN uv venv --python 3.12 /opt/inference && uv pip install --no-cache --python /opt/inference/bin/python vllm fastapi uvicorn httpx
 COPY scripts/ /opt/stack/scripts/
 RUN chmod +x /opt/stack/scripts/*.sh
 COPY start.sh /opt/stack/start.sh

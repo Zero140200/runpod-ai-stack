@@ -22,17 +22,14 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build local test image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          load: true
-          tags: stack-test:local
       - name: Test gateway and scripts without GPU
         run: |
-          docker run --rm --entrypoint /opt/inference/bin/python -v "$PWD/tests:/tests:ro" -e PYTHONPATH=/opt/stack stack-test:local -m unittest discover -s /tests
-          docker run --rm --entrypoint /bin/bash stack-test:local -c 'for f in /opt/stack/scripts/*.sh; do bash -n "$f" || exit 1; done'
-      - uses: docker/build-push-action@v6
+          python3 -m venv /tmp/gateway-test
+          /tmp/gateway-test/bin/pip install fastapi uvicorn httpx
+          PYTHONPATH=. /tmp/gateway-test/bin/python -m unittest discover -s tests
+          for f in scripts/*.sh; do bash -n "$f" || exit 1; done
+      - name: Build and publish directly to GHCR
+        uses: docker/build-push-action@v6
         with:
           context: .
           push: true
