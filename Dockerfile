@@ -10,7 +10,7 @@ COPY start.sh /opt/stack/start.sh
 COPY gateway.py /opt/stack/gateway.py
 COPY supervisord.conf /etc/supervisor/stack.conf
 RUN chmod +x /opt/stack/start.sh
-ENV STORAGE_DIR=/workspace/anythingllm/storage HF_HOME=/workspace/huggingface OLLAMA_MODELS=/workspace/ollama/models OLLAMA_HOST=127.0.0.1:11434 LLM_PROVIDER=generic-openai GENERIC_OPEN_AI_BASE_PATH=http://127.0.0.1:4000/v1 GENERIC_OPEN_AI_MODEL_PREF=litigation GENERIC_OPEN_AI_MODEL_TOKEN_LIMIT=8192
+ENV STORAGE_DIR=/workspace/anythingllm/storage HF_HOME=/workspace/huggingface OLLAMA_MODELS=/workspace/ollama/models OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 LLM_PROVIDER=generic-openai GENERIC_OPEN_AI_BASE_PATH=http://127.0.0.1:4000/v1 GENERIC_OPEN_AI_MODEL_PREF=nemotron GENERIC_OPEN_AI_MODEL_TOKEN_LIMIT=8192
 HEALTHCHECK --interval=30s --timeout=10s --start-period=120s CMD curl -fsS http://127.0.0.1:4000/health && curl -fsS http://127.0.0.1:3001/ >/dev/null || exit 1
 EXPOSE 3001
 ENTRYPOINT ["/opt/stack/start.sh"]
