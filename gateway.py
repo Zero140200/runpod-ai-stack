@@ -1,5 +1,5 @@
 """Single-GPU, serialized OpenAI-compatible inference gateway.
-No prompts or responses are logged. Failover occurs before streaming starts.
+No prompts or responses are logged. Requests never fail over to another model.
 """
 import asyncio, os, signal, time, logging
 from contextlib import asynccontextmanager
@@ -13,15 +13,16 @@ log = logging.getLogger("engine")
 lock = asyncio.Lock()
 proc = None
 engine = None
-primary = os.getenv("VLLM_MODEL", "")
-fallback = os.getenv("OLLAMA_MODEL", "deepseek-r1:32b")
-alias = "litigation"
-cooldown = 0.0
+MODELS = {
+    "nemotron": (os.getenv("NEMOTRON_ENGINE", "ollama"), os.getenv("NEMOTRON_MODEL", "nemotron-3-nano:30b")),
+    "deepseek": (os.getenv("DEEPSEEK_ENGINE", "ollama"), os.getenv("DEEPSEEK_MODEL", "deepseek-r1:32b")),
+}
+active_model = None
 timeout = float(os.getenv("ENGINE_START_TIMEOUT", "1800"))
 context = os.getenv("MODEL_CONTEXT", "8192")
 
 async def stop():
-    global proc, engine
+    global proc, engine, active_model
     if proc and proc.returncode is None:
         try: os.killpg(proc.pid, signal.SIGTERM)
         except ProcessLookupError: pass
@@ -30,16 +31,18 @@ async def stop():
             try: os.killpg(proc.pid, signal.SIGKILL)
             except ProcessLookupError: pass
             await proc.wait()
-    proc, engine = None, None
+    proc, engine, active_model = None, None, None
 
-async def start(which):
-    global proc, engine
-    if engine == which and proc and proc.returncode is None:
+async def start(alias):
+    global proc, engine, active_model
+    which, checkpoint = MODELS[alias]
+    if which not in ("vllm", "ollama") or not checkpoint:
+        raise RuntimeError("Invalid model configuration")
+    if active_model == alias and engine == which and proc and proc.returncode is None:
         return
     await stop()
     if which == "vllm":
-        if not primary: raise RuntimeError("VLLM_MODEL is required")
-        cmd = ["/opt/inference/bin/vllm", "serve", primary, "--host", "127.0.0.1", "--port", "8000", "--served-model-name", alias, "--max-model-len", context, "--gpu-memory-utilization", os.getenv("GPU_MEMORY_UTILIZATION","0.85"), "--tensor-parallel-size", os.getenv("TENSOR_PARALLEL_SIZE","1"), "--disable-log-requests"]
+        cmd = ["/opt/inference/bin/vllm", "serve", checkpoint, "--host", "127.0.0.1", "--port", "8000", "--served-model-name", alias, "--max-model-len", context, "--gpu-memory-utilization", os.getenv("GPU_MEMORY_UTILIZATION","0.85"), "--tensor-parallel-size", os.getenv("TENSOR_PARALLEL_SIZE","1"), "--disable-log-requests"]
         if os.getenv("VLLM_QUANTIZATION"): cmd += ["--quantization", os.environ["VLLM_QUANTIZATION"]]
         url = "http://127.0.0.1:8000/health"
     else:
@@ -53,9 +56,9 @@ async def start(which):
             try:
                 if (await client.get(url)).is_success:
                     if which == "ollama":
-                        show = await client.post("http://127.0.0.1:11434/api/show", json={"model": fallback})
+                        show = await client.post("http://127.0.0.1:11434/api/show", json={"model": checkpoint})
                         if not show.is_success:
-                            pull = await asyncio.create_subprocess_exec("ollama","pull",fallback)
+                            pull = await asyncio.create_subprocess_exec("ollama","pull",checkpoint)
                             try:
                                 if await asyncio.wait_for(pull.wait(), timeout) != 0: raise RuntimeError("Ollama pull failed")
                             finally:
@@ -63,15 +66,13 @@ async def start(which):
                                     pull.kill()
                                     await pull.wait()
                     engine = which
-                    log.info("Active engine=%s model=%s", which, primary if which=="vllm" else fallback)
+                    active_model = alias
+                    log.info("Active engine=%s model=%s", which, alias)
                     return
             except httpx.HTTPError: pass
             await asyncio.sleep(2)
     await stop()
     raise RuntimeError("Engine failed to start")
-
-def engine_order(now, retry_at):
-    return ["vllm","ollama"] if now >= retry_at else ["ollama","vllm"]
 
 @asynccontextmanager
 async def lifespan(app):
@@ -82,38 +83,32 @@ app = FastAPI(lifespan=lifespan)
 
 @app.get("/health")
 async def health():
-    return {"gateway":"ready","engine":engine,"engine_running":bool(proc and proc.returncode is None)}
+    return {"gateway":"ready","engine":engine,"model":active_model,"engine_running":bool(proc and proc.returncode is None)}
 
 @app.get("/v1/models")
 async def models():
-    return {"object":"list","data":[{"id":alias,"object":"model","owned_by":"local"}]}
+    return {"object":"list","data":[{"id":alias,"object":"model","owned_by":"local"} for alias in MODELS]}
 
 @app.post("/v1/chat/completions")
 async def chat(request: Request):
-    global cooldown
     body = await request.json()
+    alias = body.get("model")
+    if not isinstance(alias, str) or alias not in MODELS:
+        raise HTTPException(400, "Select nemotron or deepseek explicitly")
     await lock.acquire()
     client = httpx.AsyncClient(timeout=httpx.Timeout(600, connect=10))
     response = None
     try:
-        order = engine_order(time.monotonic(), cooldown)
-        for which in order:
-            try:
-                await start(which)
-                payload = dict(body)
-                payload["model"] = alias if which=="vllm" else fallback
-                url = "http://127.0.0.1:8000/v1/chat/completions" if which=="vllm" else "http://127.0.0.1:11434/v1/chat/completions"
-                response = await client.send(client.build_request("POST",url,json=payload),stream=True)
-                if response.status_code >= 500 or response.status_code == 429:
-                    await response.aclose()
-                    raise RuntimeError("Inference unavailable")
-                break
-            except (RuntimeError, httpx.HTTPError, asyncio.TimeoutError):
-                log.warning("Engine failure: %s",which)
-                if which=="vllm": cooldown=time.monotonic()+float(os.getenv("FAILBACK_SECONDS","900"))
-                await stop()
-                response=None
-        if response is None: raise HTTPException(503,"Both inference engines unavailable")
+        which, checkpoint = MODELS[alias]
+        try:
+            await start(alias)
+            payload = dict(body)
+            payload["model"] = alias if which == "vllm" else checkpoint
+            url = "http://127.0.0.1:8000/v1/chat/completions" if which == "vllm" else "http://127.0.0.1:11434/v1/chat/completions"
+            response = await client.send(client.build_request("POST", url, json=payload), stream=True)
+        except (RuntimeError, httpx.HTTPError, asyncio.TimeoutError, OSError):
+            await stop()
+            raise HTTPException(503, "Selected model unavailable; no substitution performed")
         if not body.get("stream") or response.status_code >= 400:
             data=await response.aread()
             status=response.status_code
@@ -131,6 +126,8 @@ async def chat(request: Request):
                 lock.release()
         return StreamingResponse(stream(),media_type="text/event-stream",headers={"X-Inference-Engine":engine or "unknown"})
     except BaseException:
+        if response is not None:
+            await response.aclose()
         await client.aclose()
         lock.release()
         raise
