@@ -1,9 +1,15 @@
 import unittest
 from unittest.mock import AsyncMock, patch
-from gateway import app
+from gateway import app, model_config
 from fastapi.testclient import TestClient
 
 class GatewayTests(unittest.TestCase):
+    def test_engine_defaults(self):
+        with patch.dict("os.environ", {}, clear=True):
+            for alias in ("nemotron", "deepseek"):
+                self.assertEqual(model_config(alias)[0], "vllm")
+        with patch.dict("os.environ", {"NEMOTRON_ENGINE": "ollama"}, clear=True):
+            self.assertEqual(model_config("nemotron"), ("ollama", "nemotron-3-nano:30b"))
     def test_routes(self):
         with TestClient(app) as client:
             self.assertEqual(client.get("/health").status_code, 200)
