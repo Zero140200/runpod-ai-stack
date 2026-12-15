@@ -13,10 +13,19 @@ log = logging.getLogger("engine")
 lock = asyncio.Lock()
 proc = None
 engine = None
-MODELS = {
-    "nemotron": (os.getenv("NEMOTRON_ENGINE", "ollama"), os.getenv("NEMOTRON_MODEL", "nemotron-3-nano:30b")),
-    "deepseek": (os.getenv("DEEPSEEK_ENGINE", "ollama"), os.getenv("DEEPSEEK_MODEL", "deepseek-r1:32b")),
+VLLM_CHECKPOINTS = {
+    "nemotron": "stelterlab/NVIDIA-Nemotron-3-Nano-30B-A3B-AWQ",
+    "deepseek": "ai-and-society/DeepSeek-R1-Distill-Qwen-32B-awq",
 }
+OLLAMA_CHECKPOINTS = {"nemotron": "nemotron-3-nano:30b", "deepseek": "deepseek-r1:32b"}
+
+def model_config(alias):
+    prefix = alias.upper()
+    which = os.getenv(prefix + "_ENGINE", "vllm")
+    defaults = VLLM_CHECKPOINTS if which == "vllm" else OLLAMA_CHECKPOINTS
+    return which, os.getenv(prefix + "_MODEL", defaults[alias])
+
+MODELS = {alias: model_config(alias) for alias in VLLM_CHECKPOINTS}
 active_model = None
 timeout = float(os.getenv("ENGINE_START_TIMEOUT", "1800"))
 context = os.getenv("MODEL_CONTEXT", "8192")
@@ -43,7 +52,9 @@ async def start(alias):
     await stop()
     if which == "vllm":
         cmd = ["/opt/inference/bin/vllm", "serve", checkpoint, "--host", "127.0.0.1", "--port", "8000", "--served-model-name", alias, "--max-model-len", context, "--gpu-memory-utilization", os.getenv("GPU_MEMORY_UTILIZATION","0.85"), "--tensor-parallel-size", os.getenv("TENSOR_PARALLEL_SIZE","1"), "--disable-log-requests"]
-        if os.getenv("VLLM_QUANTIZATION"): cmd += ["--quantization", os.environ["VLLM_QUANTIZATION"]]
+        quant = os.getenv(alias.upper() + "_QUANTIZATION")
+        if quant: cmd += ["--quantization", quant]
+        cmd += ["--max-num-seqs", "1", "--enforce-eager"]
         url = "http://127.0.0.1:8000/health"
     else:
         cmd = ["ollama", "serve"]
