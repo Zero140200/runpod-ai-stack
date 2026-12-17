@@ -3,6 +3,9 @@ No prompts or responses are logged. Requests never fail over to another model.
 """
 import asyncio, os, signal, time, logging
 from contextlib import asynccontextmanager
+import json
+from pathlib import Path
+from huggingface_hub import hf_hub_download
 import httpx
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import StreamingResponse, JSONResponse
@@ -44,6 +47,25 @@ async def stop():
             await proc.wait()
     proc, engine, active_model = None, None, None
 
+def validate_checkpoint(checkpoint):
+    """Repair only the config file; preserve weights and workspace data."""
+    local = Path(checkpoint)
+    def validate(path):
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        if not isinstance(data, dict) or not data.get("model_type"):
+            raise ValueError("Missing model_type in model configuration")
+    if local.is_dir():
+        validate(local / "config.json")
+        return
+    path = hf_hub_download(checkpoint, "config.json")
+    try:
+        validate(path)
+    except (ValueError, OSError):
+        log.warning("Invalid cached model configuration; downloading replacement")
+        path = hf_hub_download(checkpoint, "config.json", force_download=True)
+        validate(path)
+
 async def start(alias):
     global proc, engine, active_model
     which, checkpoint = MODELS[alias]
@@ -53,6 +75,11 @@ async def start(alias):
         return
     await stop()
     if which == "vllm":
+        try:
+            await asyncio.wait_for(asyncio.to_thread(validate_checkpoint, checkpoint), timeout)
+        except Exception as exc:
+            log.exception("Model configuration validation failed for %s", alias)
+            raise RuntimeError("Model configuration validation failed") from exc
         cmd = ["/opt/inference/bin/vllm", "serve", checkpoint, "--host", "127.0.0.1", "--port", "8000", "--served-model-name", alias, "--max-model-len", context, "--gpu-memory-utilization", os.getenv("GPU_MEMORY_UTILIZATION","0.85"), "--tensor-parallel-size", os.getenv("TENSOR_PARALLEL_SIZE","1"), "--disable-log-requests"]
         quant = os.getenv(alias.upper() + "_QUANTIZATION")
         if quant: cmd += ["--quantization", quant]
@@ -84,6 +111,8 @@ async def start(alias):
                     return
             except httpx.HTTPError: pass
             await asyncio.sleep(2)
+    exit_code = proc.returncode if proc else None
+    log.error("Engine startup failed: model=%s engine=%s exit_code=%s", alias, which, exit_code)
     await stop()
     raise RuntimeError("Engine failed to start")
 
@@ -144,6 +173,7 @@ async def chat(request: Request):
             url = "http://127.0.0.1:8000/v1/chat/completions" if which == "vllm" else "http://127.0.0.1:11434/v1/chat/completions"
             response = await client.send(client.build_request("POST", url, json=payload), stream=True)
         except (RuntimeError, httpx.HTTPError, asyncio.TimeoutError, OSError):
+            log.exception("Inference unavailable for model=%s", alias)
             await stop()
             raise HTTPException(503, "Selected model unavailable; no substitution performed")
         if not body.get("stream") or response.status_code >= 400:
