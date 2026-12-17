@@ -27,6 +27,8 @@ def model_config(alias):
 
 MODELS = {alias: model_config(alias) for alias in VLLM_CHECKPOINTS}
 active_model = None
+warmup_task = None
+warmup_error = None
 timeout = float(os.getenv("ENGINE_START_TIMEOUT", "1800"))
 context = os.getenv("MODEL_CONTEXT", "8192")
 
@@ -88,13 +90,37 @@ async def start(alias):
 @asynccontextmanager
 async def lifespan(app):
     yield
+    if warmup_task and not warmup_task.done():
+        warmup_task.cancel()
+        await asyncio.gather(warmup_task, return_exceptions=True)
     await stop()
 
 app = FastAPI(lifespan=lifespan)
 
 @app.get("/health")
 async def health():
-    return {"gateway":"ready","engine":engine,"model":active_model,"engine_running":bool(proc and proc.returncode is None)}
+    return {"gateway":"ready","engine":engine,"model":active_model,"engine_running":bool(proc and proc.returncode is None),"warming_up":bool(warmup_task and not warmup_task.done()),"warmup_error":warmup_error}
+
+async def warmup(alias):
+    global warmup_error
+    async with lock:
+        try:
+            await start(alias)
+        except Exception as exc:
+            warmup_error = type(exc).__name__
+            log.exception("Model warmup failed")
+            await stop()
+
+@app.post("/warmup/{alias}")
+async def request_warmup(alias: str):
+    global warmup_task, warmup_error
+    if alias not in MODELS:
+        raise HTTPException(400, "Unknown model")
+    if warmup_task and not warmup_task.done():
+        raise HTTPException(409, "Warmup already running")
+    warmup_error = None
+    warmup_task = asyncio.create_task(warmup(alias))
+    return JSONResponse({"requested": alias, "status": "loading"}, status_code=202)
 
 @app.get("/v1/models")
 async def models():
