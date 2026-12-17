@@ -6,6 +6,16 @@ Image: ghcr.io/zero140200/runpod-ai-stack:latest. Use private registry credentia
 
 Select nemotron or deepseek in AnythingLLM Generic OpenAI settings, using http://127.0.0.1:4000/v1. The initial UI default is nemotron, not a routing priority; change any persisted litigation model setting manually. Both aliases default to vLLM using candidate 4-bit AWQ checkpoints cached under /workspace/huggingface. These third-party checkpoints are not yet A40 validated. Configure NEMOTRON_ENGINE and DEEPSEEK_ENGINE independently to use Ollama instead; remove or replace the corresponding MODEL override when changing engines. Ollama weights are cached under /workspace/ollama/models. See config/models.env.example. Switching stops the previous engine before loading the selected model. No automatic fallback. First use can take substantial time. GPU compatibility, model tags, reasoning/tool-call parsing and UI switching require live validation. Never enable remote model code without reviewing it.
 
+## Explicit model warmup
+Use a terminal inside the pod before sending a chat:
+```sh
+curl -fsS -X POST http://127.0.0.1:4000/warmup/nemotron
+curl -fsS http://127.0.0.1:4000/health
+```
+Poll health until model is nemotron, engine_running is true, warming_up is false and warmup_error is null. To switch, repeat with /warmup/deepseek and select deepseek in AnythingLLM. The warmup endpoint is internal only. Do not expose port 4000 publicly. Agent tool calling remains unvalidated; test plain chat first.
+
+Use a POSIX-compatible network volume for live state and model caches. Startup probes chmod and rename; these are basic checks, not proof of full filesystem compatibility. Preserve existing data before migration. Object-backed global volumes are unsuitable for the observed Ollama chmod failure.
+
 ## Backups
 Stop application writes and use offline volume maintenance. Run scripts/backup.sh with CONFIRM_OFFLINE=yes and a separate trusted destination. Restore only trusted archives into empty storage. Encrypt backups externally and test recovery.
 
