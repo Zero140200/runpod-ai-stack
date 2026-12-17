@@ -5,7 +5,6 @@ import asyncio, os, signal, time, logging
 from contextlib import asynccontextmanager
 import json
 from pathlib import Path
-from huggingface_hub import hf_hub_download
 import httpx
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import StreamingResponse, JSONResponse
@@ -58,6 +57,7 @@ def validate_checkpoint(checkpoint):
     if local.is_dir():
         validate(local / "config.json")
         return
+    from huggingface_hub import hf_hub_download
     path = hf_hub_download(checkpoint, "config.json")
     try:
         validate(path)
