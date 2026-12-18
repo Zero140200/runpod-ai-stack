@@ -1,6 +1,6 @@
 FROM mintplexlabs/anythingllm:latest
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates python3 python3-venv zstd supervisor && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates python3 python3-venv zstd supervisor ninja-build && rm -rf /var/lib/apt/lists/*
 RUN curl -fsSL https://ollama.com/install.sh | sh
 RUN curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
 RUN uv venv --python 3.12 /opt/inference && uv pip install --no-cache --python /opt/inference/bin/python vllm fastapi uvicorn httpx
@@ -10,7 +10,7 @@ COPY start.sh /opt/stack/start.sh
 COPY gateway.py /opt/stack/gateway.py
 COPY supervisord.conf /etc/supervisor/stack.conf
 RUN chmod +x /opt/stack/start.sh
-ENV STORAGE_DIR=/workspace/anythingllm/storage HF_HOME=/workspace/huggingface OLLAMA_MODELS=/workspace/ollama/models OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 LLM_PROVIDER=generic-openai GENERIC_OPEN_AI_BASE_PATH=http://127.0.0.1:4000/v1 GENERIC_OPEN_AI_MODEL_PREF=nemotron GENERIC_OPEN_AI_MODEL_TOKEN_LIMIT=8192
+ENV DISABLE_TELEMETRY=true STORAGE_DIR=/workspace/anythingllm/storage HF_HOME=/workspace/huggingface OLLAMA_MODELS=/workspace/ollama/models OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 LLM_PROVIDER=generic-openai GENERIC_OPEN_AI_BASE_PATH=http://127.0.0.1:4000/v1 GENERIC_OPEN_AI_MODEL_PREF=nemotron GENERIC_OPEN_AI_MODEL_TOKEN_LIMIT=8192
 HEALTHCHECK --interval=30s --timeout=10s --start-period=120s CMD curl -fsS http://127.0.0.1:4000/health && curl -fsS http://127.0.0.1:3001/ >/dev/null || exit 1
 EXPOSE 3001
 ENTRYPOINT ["/opt/stack/start.sh"]
