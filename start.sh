@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+export DISABLE_TELEMETRY=true
 mkdir -p "$STORAGE_DIR" "$HF_HOME" "$OLLAMA_MODELS" /workspace/logs
 # Check required filesystem operations independently.
 for dir in "$STORAGE_DIR" "$HF_HOME" "$OLLAMA_MODELS"; do
@@ -42,6 +43,8 @@ with tempfile.TemporaryDirectory(prefix=".stack-sqlite-", dir=os.environ["STORAG
         b.close()
         a.close()
 PY
+echo "Storage checks passed: STORAGE_DIR=$STORAGE_DIR"
+find "$STORAGE_DIR" -maxdepth 2 -name "*.db" -printf "Existing database: %p (%s bytes)\n"
 if [ ! -f "$STORAGE_DIR/.env" ]; then touch "$STORAGE_DIR/.env"; fi
 # The upstream entrypoint expects its configuration at /app/server/.env.
 if [ ! -L /app/server/.env ]; then
