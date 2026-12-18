@@ -43,6 +43,30 @@ with tempfile.TemporaryDirectory(prefix=".stack-sqlite-", dir=os.environ["STORAG
         b.close()
         a.close()
 PY
+# Map upstream's conventional storage path to the same persistent directory.
+# Never overwrite an existing database or silently merge two storage trees.
+canonical=/app/server/storage
+target=$(realpath "$STORAGE_DIR")
+if [ "$(realpath -m "$canonical")" != "$target" ]; then
+  if [ -L "$canonical" ]; then
+    echo "ERROR: Existing storage symlink points elsewhere; refusing to replace it." >&2
+    exit 1
+  fi
+  if [ -d "$canonical" ]; then
+    if [ -n "$(find "$canonical" -type f \( -name '*.db' -o -name '*.sqlite*' -o -name '*.db-wal' \) -print -quit)" ]; then
+      echo "ERROR: Database exists outside persistent storage; preserve and migrate it before startup." >&2
+      exit 1
+    fi
+    # Preserve image-provided directory rather than deleting it.
+    mv "$canonical" "$(mktemp -d /app/server/.storage-original.XXXXXX)/storage"
+  elif [ -e "$canonical" ]; then
+    echo "ERROR: Unexpected canonical storage path." >&2
+    exit 1
+  fi
+  ln -s "$target" "$canonical"
+fi
+test "$(realpath "$canonical")" = "$target"
+echo "Persistent storage mapping: $canonical -> $target"
 echo "Storage checks passed: STORAGE_DIR=$STORAGE_DIR"
 find "$STORAGE_DIR" -maxdepth 2 -name "*.db" -printf "Existing database: %p (%s bytes)\n"
 if [ ! -f "$STORAGE_DIR/.env" ]; then touch "$STORAGE_DIR/.env"; fi
