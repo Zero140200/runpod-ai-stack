@@ -86,7 +86,7 @@ async def start(alias):
         parser = os.getenv(alias.upper() + "_TOOL_CALL_PARSER", "qwen3_coder" if alias == "nemotron" else "")
         if parser:
             cmd += ["--enable-auto-tool-choice", "--tool-call-parser", parser]
-        reasoning = os.getenv(alias.upper() + "_REASONING_PARSER", "deepseek_r1" if alias == "deepseek" else "")
+        reasoning = os.getenv(alias.upper() + "_REASONING_PARSER", "deepseek_r1" if alias == "deepseek" else "nemotron_v3")
         if reasoning: cmd += ["--reasoning-parser", reasoning]
         cmd += ["--max-num-seqs", "1", "--enforce-eager"]
         url = "http://127.0.0.1:8000/health"
