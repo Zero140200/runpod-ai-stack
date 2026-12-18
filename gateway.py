@@ -83,6 +83,11 @@ async def start(alias):
         cmd = ["/opt/inference/bin/vllm", "serve", checkpoint, "--host", "127.0.0.1", "--port", "8000", "--served-model-name", alias, "--max-model-len", context, "--gpu-memory-utilization", os.getenv("GPU_MEMORY_UTILIZATION","0.85"), "--tensor-parallel-size", os.getenv("TENSOR_PARALLEL_SIZE","1"), "--disable-log-requests"]
         quant = os.getenv(alias.upper() + "_QUANTIZATION")
         if quant: cmd += ["--quantization", quant]
+        parser = os.getenv(alias.upper() + "_TOOL_CALL_PARSER", "qwen3_coder" if alias == "nemotron" else "")
+        if parser:
+            cmd += ["--enable-auto-tool-choice", "--tool-call-parser", parser]
+        reasoning = os.getenv(alias.upper() + "_REASONING_PARSER", "deepseek_r1" if alias == "deepseek" else "")
+        if reasoning: cmd += ["--reasoning-parser", reasoning]
         cmd += ["--max-num-seqs", "1", "--enforce-eager"]
         url = "http://127.0.0.1:8000/health"
     else:
@@ -161,6 +166,17 @@ async def chat(request: Request):
     alias = body.get("model")
     if not isinstance(alias, str) or alias not in MODELS:
         raise HTTPException(400, "Select nemotron or deepseek explicitly")
+    which, _ = MODELS[alias]
+    if which == "vllm" and body.get("tools") and body.get("tool_choice") != "none" and not os.getenv(alias.upper() + "_TOOL_CALL_PARSER", "qwen3_coder" if alias == "nemotron" else ""):
+        log.warning("Tool request rejected: model=%s has no configured tool parser; use ordinary chat", alias)
+        return JSONResponse({"error":{"message":"Selected model has no validated tool parser. Use ordinary chat without @agent, or select a tool-capable model.","type":"invalid_request_error"}}, status_code=400)
+    if active_model != alias or not proc or proc.returncode is not None:
+        global warmup_task, warmup_error
+        if not warmup_task or warmup_task.done():
+            warmup_error = None
+            warmup_task = asyncio.create_task(warmup(alias))
+        log.info("Model not ready: requested=%s; retry after warmup completes", alias)
+        return JSONResponse({"error":{"message":"Model is warming up. Check RunPod logs for Active engine and retry.","type":"model_loading"}}, status_code=503)
     await lock.acquire()
     client = httpx.AsyncClient(timeout=httpx.Timeout(600, connect=10))
     response = None
@@ -179,6 +195,8 @@ async def chat(request: Request):
         if not body.get("stream") or response.status_code >= 400:
             data=await response.aread()
             status=response.status_code
+            if status >= 400:
+                log.warning("Upstream rejected request: model=%s engine=%s status=%s tools=%s stream=%s", alias, which, status, bool(body.get("tools")), bool(body.get("stream")))
             await response.aclose()
             await client.aclose()
             lock.release()
