@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [Dockerfile, start.sh, gateway.py, supervisord.conf, scripts/**, tests/**, config/**, .github/workflows/docker-build.yml]
+    paths: [Dockerfile, start.sh, gateway.py, prepare_model.py, supervisord.conf, scripts/**, tests/**, config/**, .github/workflows/docker-build.yml]
 permissions:
   contents: read
   packages: write
@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: python3 -m py_compile gateway.py && bash -n start.sh
+      - run: python3 -m py_compile gateway.py prepare_model.py && bash -n start.sh
       - run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
           docker system prune -af
@@ -34,4 +34,6 @@ jobs:
           context: .
           push: true
           platforms: linux/amd64
-          tags: ghcr.io/zero140200/runpod-ai-stack:latest
+          tags: |
+            ghcr.io/zero140200/runpod-ai-stack:latest
+            ghcr.io/zero140200/runpod-ai-stack:sha-${{ github.sha }}

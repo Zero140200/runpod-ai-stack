@@ -1,6 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 export DISABLE_TELEMETRY=true
+# Ignore obsolete single-model configuration from older templates.
+unset VLLM_MODEL OLLAMA_MODEL FAILBACK_SECONDS
 mkdir -p "$STORAGE_DIR" "$HF_HOME" "$OLLAMA_MODELS" /workspace/logs
 # Check required filesystem operations independently.
 for dir in "$STORAGE_DIR" "$HF_HOME" "$OLLAMA_MODELS"; do
@@ -43,6 +45,25 @@ with tempfile.TemporaryDirectory(prefix=".stack-sqlite-", dir=os.environ["STORAG
         b.close()
         a.close()
 PY
+# Test the no-replace rename operation used by modern vector-store commits.
+# SQLite can pass while the vector store still fails on a FUSE volume.
+python3 - <<'STORAGE_PROBE'
+import ctypes, os, tempfile
+with tempfile.TemporaryDirectory(prefix=".stack-rename-", dir=os.environ["STORAGE_DIR"]) as d:
+    src = os.path.join(d, "source")
+    dst = os.path.join(d, "destination")
+    with open(src, "wb") as f:
+        f.write(b"probe")
+    try:
+        fn = ctypes.CDLL(None, use_errno=True).renameat2
+        fn.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+        fn.restype = ctypes.c_int
+        if fn(-100, os.fsencode(src), -100, os.fsencode(dst), 1) != 0:
+            raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
+        print("Storage rename-no-replace probe passed (not a complete LanceDB test).", flush=True)
+    except (OSError, AttributeError) as exc:
+        print(f"WARNING: Storage rename-no-replace unsupported ({exc}); do not rely on LanceDB until a compatible POSIX volume and document retrieval are verified.", flush=True)
+STORAGE_PROBE
 # Map upstream's conventional storage path to the same persistent directory.
 # Never overwrite an existing database or silently merge two storage trees.
 canonical=/app/server/storage
@@ -75,4 +96,5 @@ if [ ! -L /app/server/.env ]; then
   if [ -f /app/server/.env ] && [ ! -s "$STORAGE_DIR/.env" ]; then cp /app/server/.env "$STORAGE_DIR/.env"; fi
   ln -sfn "$STORAGE_DIR/.env" /app/server/.env
 fi
+echo "Model aliases: nemotron, deepseek; environment default=${GENERIC_OPEN_AI_MODEL_PREF:-unset} (saved UI settings may override)"
 exec /usr/bin/supervisord -n -c /etc/supervisor/stack.conf
