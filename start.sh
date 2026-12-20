@@ -96,5 +96,31 @@ if [ ! -L /app/server/.env ]; then
   if [ -f /app/server/.env ] && [ ! -s "$STORAGE_DIR/.env" ]; then cp /app/server/.env "$STORAGE_DIR/.env"; fi
   ln -sfn "$STORAGE_DIR/.env" /app/server/.env
 fi
+# Repair the retired bootstrap alias only; preserve either valid selection.
+if [ "${GENERIC_OPEN_AI_MODEL_PREF:-}" = litigation ]; then
+  export GENERIC_OPEN_AI_MODEL_PREF=nemotron
+  echo "Migrated obsolete environment model alias to initial selection nemotron; deepseek remains selectable."
+fi
+python3 - <<'MODEL_PREF_MIGRATION'
+import os, re, shutil, tempfile
+from pathlib import Path
+path = Path(os.environ["STORAGE_DIR"]) / ".env"
+original = path.read_bytes()
+pattern = rb"(?m)^([ \t]*(?:export[ \t]+)?GENERIC_OPEN_AI_MODEL_PREF[ \t]*=[ \t]*)(?:litigation|\"litigation\"|'litigation')(?=[ \t]*(?:#[^\r\n]*)?\r?$)"
+updated = re.sub(pattern, rb"\g<1>nemotron", original)
+if updated != original:
+    fd, backup = tempfile.mkstemp(prefix=".env.pre-model-migration.", dir=path.parent)
+    with os.fdopen(fd, "wb") as f:
+        f.write(original)
+    fd, temp = tempfile.mkstemp(prefix=".env.model-migration.", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(updated)
+        os.replace(temp, path)
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
+    print("Migrated obsolete saved global model alias; existing valid model choices unchanged.", flush=True)
+MODEL_PREF_MIGRATION
 echo "Model aliases: nemotron, deepseek; environment default=${GENERIC_OPEN_AI_MODEL_PREF:-unset} (saved UI settings may override)"
 exec /usr/bin/supervisord -n -c /etc/supervisor/stack.conf
