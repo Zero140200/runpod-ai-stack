@@ -212,6 +212,10 @@ async def start(alias):
 
 @asynccontextmanager
 async def lifespan(app):
+    # Preload the configured alias on pod startup, without blocking HTTP health checks.
+    alias = os.getenv("GENERIC_OPEN_AI_MODEL_PREF", "nemotron")
+    if os.getenv("PRELOAD_MODEL", "true").lower() in ("1", "true", "yes") and alias in MODELS:
+        queue_warmup(alias)
     yield
     if busy():
         warmup_task.cancel()
@@ -283,7 +287,16 @@ async def chat(request: Request):
                 return error(503, "Model startup failed; inspect RunPod logs", "model_start_failed")
             queue_warmup(alias)
         log.info("Model not ready requested=%s warming=%s", alias, warmup_model)
-        return error(503, "Model loading; retry after Active engine appears in RunPod logs", "model_loading")
+        # Bound waiting below the AnythingLLM SDK timeout; do not cancel shared warmup.
+        if warmup_model == alias and warmup_task is not None:
+            try:
+                await asyncio.wait_for(asyncio.shield(warmup_task), timeout=240)
+            except asyncio.TimeoutError:
+                return error(503, "Model still loading; retry after Active engine appears in RunPod logs", "model_loading")
+            if not ready(alias):
+                return error(503, "Model startup failed; inspect RunPod logs", "model_start_failed")
+        else:
+            return error(503, "Another model is loading; retry after Active engine appears in RunPod logs", "model_loading")
     await lock.acquire()
     client = None
     response = None
