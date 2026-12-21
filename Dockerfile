@@ -1,10 +1,11 @@
 FROM mintplexlabs/anythingllm:latest
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates python3 python3-venv zstd supervisor ninja-build && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates python3 python3-venv zstd supervisor ninja-build build-essential python3.12-dev && rm -rf /var/lib/apt/lists/*
 RUN curl -fsSL https://ollama.com/install.sh | sh
 RUN curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
 ARG VLLM_VERSION=0.35.0
 RUN uv venv --python 3.12 /opt/inference && uv pip install --no-cache --python /opt/inference/bin/python "vllm==${VLLM_VERSION}" fastapi uvicorn httpx
+RUN /opt/inference/bin/python -c "import sysconfig, pathlib; p = pathlib.Path(sysconfig.get_path('include')) / 'Python.h'; assert p.is_file(), p" && printf '#include <Python.h>\n' | gcc -x c -fsyntax-only -I"$(/opt/inference/bin/python -c 'import sysconfig; print(sysconfig.get_path("include"))')" -
 COPY scripts/ /opt/stack/scripts/
 RUN chmod +x /opt/stack/scripts/*.sh
 COPY start.sh /opt/stack/start.sh
