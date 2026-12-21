@@ -1,8 +1,29 @@
+import asyncio
+import json
+import threading
 import unittest
+from contextlib import contextmanager
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+
+import httpx
 import gateway
 from gateway import app, model_config
 from fastapi.testclient import TestClient
+
+
+@contextmanager
+def gateway_client(start, preload=False):
+    # Install the mock before FastAPI starts its lifespan task. Restore all
+    # mutable gateway state so no GPU launches or event loops leak across tests.
+    state = dict(lock=asyncio.Lock(), proc=None, engine=None, active_model=None,
+                 active_checkpoint=None, warmup_task=None, warmup_model=None,
+                 warmup_error=None, warmup_failed_at=0.0, start=start,
+                 stop=AsyncMock())
+    env = {"PRELOAD_MODEL": str(preload).lower(), "GENERIC_OPEN_AI_MODEL_PREF": "nemotron"}
+    with patch.dict("os.environ", env), patch.multiple(gateway, **state):
+        with TestClient(app) as client:
+            yield client
 
 
 class GatewayTests(unittest.TestCase):
@@ -14,20 +35,68 @@ class GatewayTests(unittest.TestCase):
             self.assertEqual(model_config("nemotron"), ("ollama", "nemotron-3-nano:30b"))
 
     def test_routes(self):
-        with TestClient(app) as client:
+        with gateway_client(AsyncMock()) as client:
             self.assertEqual(client.get("/health").status_code, 200)
             self.assertEqual({m["id"] for m in client.get("/v1/models").json()["data"]}, {"nemotron", "deepseek"})
             for model in ("litigation", "unknown", None):
                 self.assertEqual(client.post("/v1/chat/completions", json={"model": model}).status_code, 400)
             self.assertEqual(client.post("/v1/chat/completions", json={"model":"deepseek","tools":[{}]}).json()["error"]["code"], "tools_unsupported")
 
-    def test_loading_returns_promptly(self):
-        with TestClient(app) as client:
-            with patch("gateway.start", new_callable=AsyncMock) as start:
-                response = client.post("/v1/chat/completions", json={"model":"nemotron"})
+    def test_other_model_reports_pending_during_startup_preload(self):
+        entered = threading.Event()
+
+        async def block_start(alias):
+            entered.set()
+            await asyncio.Future()
+
+        start = AsyncMock(side_effect=block_start)
+        with gateway_client(start, preload=True) as client:
+            self.assertTrue(entered.wait(5), "startup did not schedule preload")
+            health = client.get("/health").json()
+            self.assertTrue(health["warming_up"])
+            self.assertEqual(health["warming_model"], "nemotron")
+            response = client.post("/v1/chat/completions", json={"model": "deepseek"})
+            self.assertEqual(response.status_code, 503)
+            self.assertEqual(response.json()["error"]["code"], "model_loading")
+            start.assert_awaited_once_with("nemotron")
+
+    def test_cold_chat_waits_for_selected_model_and_forwards(self):
+        for alias in ("nemotron", "deepseek"):
+            with self.subTest(alias=alias):
+                async def fake_start(selected):
+                    gateway.active_model = selected
+                    gateway.engine = "vllm"
+                    gateway.proc = SimpleNamespace(returncode=None)
+
+                def upstream(request):
+                    self.assertEqual(str(request.url), "http://127.0.0.1:8000/v1/chat/completions")
+                    self.assertEqual(json.loads(request.content)["model"], alias)
+                    return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+                start = AsyncMock(side_effect=fake_start)
+                async_client = httpx.AsyncClient
+                with gateway_client(start) as client, patch(
+                    "gateway.httpx.AsyncClient",
+                    side_effect=lambda **kwargs: async_client(
+                        transport=httpx.MockTransport(upstream), **kwargs
+                    ),
+                ):
+                    response = client.post("/v1/chat/completions", json={"model": alias})
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.headers["X-Inference-Engine"], "vllm")
+                    self.assertEqual(response.headers["X-Selected-Model"], alias)
+                    self.assertEqual(response.json()["choices"][0]["message"]["content"], "ok")
+                    start.assert_awaited_once_with(alias)
+
+    def test_failed_warmup_reports_failure_without_restarting(self):
+        start = AsyncMock(side_effect=RuntimeError("mock startup failure"))
+        with gateway_client(start) as client:
+            for _ in range(2):
+                response = client.post("/v1/chat/completions", json={"model": "nemotron"})
                 self.assertEqual(response.status_code, 503)
-                self.assertEqual(response.json()["error"]["code"], "model_loading")
-                start.assert_awaited_once_with("nemotron")
+                self.assertEqual(response.json()["error"]["code"], "model_start_failed")
+            self.assertEqual(client.get("/health").json()["warmup_error"], "RuntimeError")
+            start.assert_awaited_once_with("nemotron")
 
 
 class FallbackTests(unittest.IsolatedAsyncioTestCase):
