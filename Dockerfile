@@ -2,8 +2,8 @@ FROM qdrant/qdrant:v1.15.5 AS qdrant
 FROM mintplexlabs/anythingllm:latest
 USER root
 COPY --from=qdrant /qdrant/qdrant /usr/local/bin/qdrant
-RUN /usr/local/bin/qdrant --version
-RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates python3 python3-venv zstd supervisor ninja-build build-essential python3.12-dev && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends libunwind8 curl ca-certificates python3 python3-venv zstd supervisor ninja-build build-essential python3.12-dev && rm -rf /var/lib/apt/lists/*
+RUN ldd /usr/local/bin/qdrant && ! ldd /usr/local/bin/qdrant | grep -q 'not found' && /usr/local/bin/qdrant --version
 RUN curl -fsSL https://ollama.com/install.sh | sh
 RUN curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
 ARG VLLM_VERSION=0.35.0
