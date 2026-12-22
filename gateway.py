@@ -49,7 +49,7 @@ def model_config(alias):
 
 MODELS = {alias: model_config(alias) for alias in VLLM_CHECKPOINTS}
 timeout = float(os.getenv("ENGINE_START_TIMEOUT", "1800"))
-context = os.getenv("MODEL_CONTEXT", "8192")
+context = os.getenv("MODEL_CONTEXT", "32768")
 
 
 def tool_parser(alias):
