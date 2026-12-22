@@ -21,7 +21,7 @@ If vLLM cannot initialize a default checkpoint, the gateway attempts the same fa
 
 ## Database and vector storage
 
-Keep the working `STORAGE_DIR=/workspace/anythingllm/storage` mapping if the same volume is attached. Workspace persistence passed the user's restart test. Basic SQLite checks do not prove all filesystem support. The startup rename-no-replace probe reports potential LanceDB incompatibility; the user's global volume already logged a LanceDB commit rename error. Do not rely on document indexing on it until validated. Recommended solution is a compatible POSIX network volume in the A40's data center, with a planned offline copy/backup and verified restoration. If attaching both network and global volumes, check the mount paths; default global mount may move to /workspace-global. Never point AnythingLLM at a new empty directory without preserving and migrating existing state. This image does not silently move or delete user data, or switch vector DB providers. Global volume can remain a model-cache/backup store, subject to readback verification.
+Keep the working `STORAGE_DIR=/workspace/anythingllm/storage` mapping if the same volume is attached. Workspace persistence passed the user's restart test. Basic SQLite checks do not prove all filesystem support. The startup rename-no-replace probe reports potential LanceDB incompatibility; the user's global volume already logged a LanceDB commit rename error. Do not rely on document indexing on it until validated. Recommended solution is a compatible POSIX network volume in the A40's data center, with a planned offline copy/backup and verified restoration. If attaching both network and global volumes, check the mount paths; default global mount may move to /workspace-global. Never point AnythingLLM at a new empty directory without preserving and migrating existing state. Existing saved vector DB preferences are preserved; this image defaults new configurations to Qdrant. No existing vectors are migrated or deleted. Global volume can remain a model-cache/backup store, subject to readback verification.
 
 ## Privacy and testing
 
@@ -32,3 +32,7 @@ Run `python -m unittest discover -s tests -v` and syntax checks. CI must build a
 ## Backups
 
 Stop application writes and use offline volume maintenance. Run scripts/backup.sh with CONFIRM_OFFLINE=yes and a separate trusted destination. Restore only trusted archives into empty storage. Encrypt backups externally and test recovery.
+
+## Qdrant
+
+Qdrant runs locally under Supervisor, bound to loopback, with storage at `/workspace/qdrant/storage`. Set `VECTOR_DB=qdrant` and `QDRANT_ENDPOINT=http://127.0.0.1:6333` in the template; existing AnythingLLM settings may override defaults. Back up the existing volume offline before selecting Qdrant in AnythingLLM. Re-embed documents into Qdrant and verify retrieval and restart persistence; existing LanceDB vectors are not automatically migrated. Do not expose ports 6333 or 6334. Back up the Qdrant directory separately while Qdrant is stopped, in addition to the existing AnythingLLM backup. Hybrid retrieval and reranking are not enabled by this integration. Use a compatible POSIX filesystem; live storage compatibility must be tested.

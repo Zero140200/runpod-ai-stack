@@ -1,0 +1,7 @@
+service:
+  host: 127.0.0.1
+  http_port: 6333
+  grpc_port: 6334
+storage:
+  storage_path: /workspace/qdrant/storage
+telemetry_disabled: true

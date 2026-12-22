@@ -3,9 +3,9 @@ set -euo pipefail
 export DISABLE_TELEMETRY=true
 # Ignore obsolete single-model configuration from older templates.
 unset VLLM_MODEL OLLAMA_MODEL FAILBACK_SECONDS
-mkdir -p "$STORAGE_DIR" "$HF_HOME" "$OLLAMA_MODELS" /workspace/logs
+mkdir -p "$STORAGE_DIR" "$HF_HOME" "$OLLAMA_MODELS" /workspace/logs "$QDRANT__STORAGE__STORAGE_PATH"
 # Check required filesystem operations independently.
-for dir in "$STORAGE_DIR" "$HF_HOME" "$OLLAMA_MODELS"; do
+for dir in "$STORAGE_DIR" "$HF_HOME" "$OLLAMA_MODELS" "$QDRANT__STORAGE__STORAGE_PATH"; do
   fs=$(stat -f -c %T "$dir")
   probe=$(mktemp "$dir/.stack-probe.XXXXXX")
   if ! chmod 600 "$probe"; then
