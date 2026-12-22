@@ -1,0 +1,23 @@
+#!/bin/bash
+set -euo pipefail
+export PATH="$(pg_config --bindir):$PATH"
+umask 077
+for i in $(seq 1 120); do
+  if pg_isready -h /tmp -p 5432 -U postgres >/dev/null; then break; fi
+  sleep 2
+done
+pg_isready -h /tmp -p 5432 -U postgres
+secret=/workspace/n8n/.db-password
+if [ ! -s "$secret" ]; then
+  python3 -c 'import secrets; print(secrets.token_hex(32))' > "$secret"
+fi
+export DB_POSTGRESDB_PASSWORD="$(cat "$secret")"
+[[ "$DB_POSTGRESDB_PASSWORD" =~ ^[a-f0-9]{64}$ ]]
+runuser -u postgres -- psql -h /tmp -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='n8n') THEN CREATE ROLE n8n LOGIN; END IF; END \$\$;"
+runuser -u postgres -- psql -h /tmp -v ON_ERROR_STOP=1 -c "ALTER ROLE n8n PASSWORD '$DB_POSTGRESDB_PASSWORD';"
+if ! runuser -u postgres -- psql -h /tmp -Atc "SELECT 1 FROM pg_database WHERE datname='n8n'" | grep -qx 1; then
+  runuser -u postgres -- createdb -h /tmp -O n8n n8n
+fi
+export DB_TYPE=postgresdb DB_POSTGRESDB_HOST=127.0.0.1 DB_POSTGRESDB_PORT=5432 DB_POSTGRESDB_DATABASE=n8n DB_POSTGRESDB_USER=n8n
+export N8N_SECURE_COOKIE=true
+exec n8n start

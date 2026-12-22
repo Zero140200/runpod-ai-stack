@@ -123,4 +123,7 @@ if updated != original:
     print("Migrated obsolete saved global model alias; existing valid model choices unchanged.", flush=True)
 MODEL_PREF_MIGRATION
 echo "Model aliases: nemotron, deepseek; environment default=${GENERIC_OPEN_AI_MODEL_PREF:-unset} (saved UI settings may override)"
+mkdir -p /workspace/n8n /workspace/postgresql
+chmod 700 /workspace/n8n /workspace/postgresql
+chown postgres:postgres /workspace/postgresql
 exec /usr/bin/supervisord -n -c /etc/supervisor/stack.conf
