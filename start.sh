@@ -1,6 +1,12 @@
 #!/bin/bash
 set -euo pipefail
 export DISABLE_TELEMETRY=true
+mkdir -p /workspace/logs 2>/dev/null || true
+if touch /workspace/logs/startup.log 2>/dev/null; then
+  exec > >(tee -a /workspace/logs/startup.log) 2>&1
+fi
+trap 'rc=$?; echo "Startup failed at line $LINENO (exit $rc)" >&2' ERR
+
 # Ignore obsolete single-model configuration from older templates.
 unset VLLM_MODEL OLLAMA_MODEL FAILBACK_SECONDS
 mkdir -p "$STORAGE_DIR" "$HF_HOME" "$OLLAMA_MODELS" /workspace/logs "$QDRANT__STORAGE__STORAGE_PATH"
@@ -123,7 +129,8 @@ if updated != original:
     print("Migrated obsolete saved global model alias; existing valid model choices unchanged.", flush=True)
 MODEL_PREF_MIGRATION
 echo "Model aliases: nemotron, deepseek; environment default=${GENERIC_OPEN_AI_MODEL_PREF:-unset} (saved UI settings may override)"
-mkdir -p /workspace/n8n /workspace/postgresql
-chmod 700 /workspace/n8n /workspace/postgresql
-chown postgres:postgres /workspace/postgresql
+# Optional services must not prevent core startup.
+if ! mkdir -p /workspace/n8n /workspace/postgresql; then
+  echo "WARNING: optional service directories unavailable" >&2
+fi
 exec /usr/bin/supervisord -n -c /etc/supervisor/stack.conf
