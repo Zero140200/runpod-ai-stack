@@ -51,6 +51,24 @@ with tempfile.TemporaryDirectory(prefix=".stack-sqlite-", dir=os.environ["STORAG
         b.close()
         a.close()
 PY
+# Resolve the saved vector backend before running backend-specific checks.
+# AnythingLLM's persisted configuration can override the image default.
+saved_vector_db=$(python3 - <<'VECTOR_PREF'
+import os, re
+from pathlib import Path
+p = Path(os.environ["STORAGE_DIR"]) / ".env"
+value = ""
+if p.is_file():
+    for line in p.read_text().splitlines():
+        m = re.match(r"^\s*(?:export\s+)?VECTOR_DB\s*=\s*([^#]*)", line)
+        if m:
+            value = m.group(1).strip().strip("\"'")
+print(value)
+VECTOR_PREF
+)
+effective_vector_db=${saved_vector_db:-${VECTOR_DB:-qdrant}}
+echo "Effective vector backend: $effective_vector_db"
+if [ "$effective_vector_db" = lancedb ]; then
 # Test the no-replace rename operation used by modern vector-store commits.
 # SQLite can pass while the vector store still fails on a FUSE volume.
 python3 - <<'STORAGE_PROBE'
@@ -70,6 +88,9 @@ with tempfile.TemporaryDirectory(prefix=".stack-rename-", dir=os.environ["STORAG
     except (OSError, AttributeError) as exc:
         print(f"WARNING: Storage rename-no-replace unsupported ({exc}); do not rely on LanceDB until a compatible POSIX volume and document retrieval are verified.", flush=True)
 STORAGE_PROBE
+else
+  echo "LanceDB-specific rename probe skipped; backend=$effective_vector_db. This does not certify database filesystem compatibility."
+fi
 # Map upstream's conventional storage path to the same persistent directory.
 # Never overwrite an existing database or silently merge two storage trees.
 canonical=/app/server/storage
