@@ -11,6 +11,11 @@ if [[ "${POSTGRES_MODE:-local}" == external ]]; then
   export DB_POSTGRESDB_SSL_ENABLED="${DB_POSTGRESDB_SSL_ENABLED:-true}"
   export DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED="${DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED:-true}"
   export N8N_SECURE_COOKIE=true
+  for i in $(seq 1 120); do
+    if pg_isready -h "$DB_POSTGRESDB_HOST" -p "$DB_POSTGRESDB_PORT" -U "$DB_POSTGRESDB_USER" -d "$DB_POSTGRESDB_DATABASE" >/dev/null; then break; fi
+    sleep 2
+  done
+  pg_isready -h "$DB_POSTGRESDB_HOST" -p "$DB_POSTGRESDB_PORT" -U "$DB_POSTGRESDB_USER" -d "$DB_POSTGRESDB_DATABASE"
   exec n8n start
 fi
 for i in $(seq 1 120); do
