@@ -21,6 +21,8 @@ RUN chmod +x /opt/stack/start.sh
 RUN uv pip check --python /opt/inference/bin/python && \
     /opt/inference/bin/python -c "import torch, triton, vllm, transformers, huggingface_hub, fastapi, uvicorn, httpx; import sys; sys.path.insert(0, '/opt/stack'); import gateway, prepare_model" && \
     /opt/inference/bin/python -c "from importlib.metadata import version; print('vLLM', version('vllm'))" && \
+    /opt/inference/bin/python -c "import torch, triton, importlib.util; print('PyTorch:', torch.__version__, 'CUDA build:', torch.version.cuda, 'Triton:', triton.__version__); assert torch.version.cuda is not None, 'CPU-only PyTorch cannot serve NVIDIA GPU models'; print('FlashInfer:', importlib.util.find_spec('flashinfer') is not None)" && \
+    ninja --version && gcc --version && \
     python3 -c "import sqlite3, ctypes, ssl, tempfile" && \
     bash -ec 'for cmd in curl gcc g++ make ninja ollama node npm n8n pg_config pg_isready psql createdb runuser supervisord realpath stat mktemp sha256sum tar zstd; do command -v "$cmd"; done; for cmd in postgres initdb; do test -x "$(pg_config --bindir)/$cmd"; done; test -f /usr/local/bin/docker-entrypoint.sh; for f in /opt/stack/start.sh /opt/stack/scripts/*.sh; do bash -n "$f"; done' && \
     ollama --version && n8n --version
