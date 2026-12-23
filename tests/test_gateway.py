@@ -42,6 +42,25 @@ class GatewayTests(unittest.TestCase):
                 self.assertEqual(client.post("/v1/chat/completions", json={"model": model}).status_code, 400)
             self.assertEqual(client.post("/v1/chat/completions", json={"model":"deepseek","tools":[{}]}).json()["error"]["code"], "tools_unsupported")
 
+    def test_invalid_token_budgets_do_not_start_engine(self):
+        start = AsyncMock()
+        with gateway_client(start) as client, patch("gateway.context", "8192"):
+            for key in ("max_tokens", "max_completion_tokens"):
+                for value in (0, -1, 8192, 32768, True, "100", 1.5):
+                    with self.subTest(key=key, value=value):
+                        response = client.post("/v1/chat/completions", json={"model": "nemotron", key: value})
+                        self.assertEqual(response.status_code, 400)
+                        self.assertEqual(response.json()["error"]["code"], "invalid_token_limit")
+            start.assert_not_awaited()
+
+    def test_malformed_json_does_not_start_engine(self):
+        start = AsyncMock()
+        with gateway_client(start) as client:
+            response = client.post("/v1/chat/completions", content="{", headers={"Content-Type": "application/json"})
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(response.json()["error"]["code"], "invalid_request")
+            start.assert_not_awaited()
+
     def test_other_model_reports_pending_during_startup_preload(self):
         entered = threading.Event()
 
