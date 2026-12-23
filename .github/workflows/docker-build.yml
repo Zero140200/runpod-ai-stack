@@ -3,7 +3,10 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [Dockerfile, start.sh, gateway.py, prepare_model.py, supervisord.conf, scripts/**, tests/**, config/**, .github/workflows/docker-build.yml]
+    paths: [.dockerignore, .gitignore, Dockerfile, start.sh, gateway.py, prepare_model.py, supervisord.conf, scripts/**, tests/**, config/**, .github/workflows/docker-build.yml]
+concurrency:
+  group: publish-main-container
+  cancel-in-progress: true
 permissions:
   contents: read
   packages: write
