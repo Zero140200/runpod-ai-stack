@@ -1,4 +1,4 @@
-FROM qdrant/qdrant:v1.15.5 AS qdrant
+FROM qdrant/qdrant:v1.18.0 AS qdrant
 FROM mintplexlabs/anythingllm:latest
 USER root
 COPY --from=qdrant /qdrant/qdrant /usr/local/bin/qdrant
@@ -25,7 +25,7 @@ RUN uv pip check --python /opt/inference/bin/python && \
     bash -ec 'for cmd in curl gcc g++ make ninja ollama node npm n8n pg_config pg_isready psql createdb runuser supervisord realpath stat mktemp sha256sum tar zstd; do command -v "$cmd"; done; for cmd in postgres initdb; do test -x "$(pg_config --bindir)/$cmd"; done; test -f /usr/local/bin/docker-entrypoint.sh; for f in /opt/stack/start.sh /opt/stack/scripts/*.sh; do bash -n "$f"; done' && \
     ollama --version && n8n --version
 ENV VECTOR_DB=qdrant QDRANT_ENDPOINT=http://127.0.0.1:6333 QDRANT__SERVICE__HOST=127.0.0.1 QDRANT__STORAGE__STORAGE_PATH=/workspace/qdrant/storage QDRANT__TELEMETRY_DISABLED=true
-ENV ENABLE_OLLAMA_FALLBACK=true OLLAMA_NO_CLOUD=1 DISABLE_TELEMETRY=true STORAGE_DIR=/workspace/anythingllm/storage HF_HOME=/workspace/huggingface OLLAMA_MODELS=/workspace/ollama/models OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 LLM_PROVIDER=generic-openai GENERIC_OPEN_AI_BASE_PATH=http://127.0.0.1:4000/v1 GENERIC_OPEN_AI_MODEL_PREF=nemotron GENERIC_OPEN_AI_MODEL_TOKEN_LIMIT=32768
+ENV MODEL_CONTEXT=32768 ENABLE_OLLAMA_FALLBACK=true OLLAMA_NO_CLOUD=1 DISABLE_TELEMETRY=true STORAGE_DIR=/workspace/anythingllm/storage HF_HOME=/workspace/huggingface OLLAMA_MODELS=/workspace/ollama/models OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 LLM_PROVIDER=generic-openai GENERIC_OPEN_AI_BASE_PATH=http://127.0.0.1:4000/v1 GENERIC_OPEN_AI_MODEL_PREF=nemotron GENERIC_OPEN_AI_MODEL_TOKEN_LIMIT=32768
 HEALTHCHECK --interval=30s --timeout=10s --start-period=120s CMD curl -fsS http://127.0.0.1:6333/readyz && curl -fsS http://127.0.0.1:4000/health && curl -fsS http://127.0.0.1:3001/ >/dev/null || exit 1
 ENV N8N_USER_FOLDER=/workspace/n8n N8N_LISTEN_ADDRESS=0.0.0.0 N8N_PORT=5678 N8N_DIAGNOSTICS_ENABLED=false N8N_PERSONALIZATION_ENABLED=false N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true
 EXPOSE 3001 5678
