@@ -13,7 +13,7 @@ if [[ "$root" != /workspace/postgresql && -s /workspace/postgresql/data/PG_VERSI
 fi
 # Keep strict database permissions, but isolate failures to this service.
 mkdir -p "$root"
-if ! chmod 700 "$root" || ! chown postgres:postgres "$root"; then
+if ! { [[ "$(stat -c %u "$root")" = "$(id -u postgres)" ]] || chown postgres:postgres "$root"; } || ! { [[ "$(stat -c %a "$root")" = 700 ]] || chmod 700 "$root"; } || ! runuser -u postgres -- test -w "$root"; then
   echo "PostgreSQL storage does not support required ownership or permissions. Configure persistent compatible POSTGRES_STORAGE_ROOT or POSTGRES_MODE=external." >&2
   exit 1
 fi
