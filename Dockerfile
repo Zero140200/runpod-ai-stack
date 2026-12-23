@@ -7,7 +7,7 @@ RUN ldd /usr/local/bin/qdrant && ! ldd /usr/local/bin/qdrant | grep -q 'not foun
 RUN curl -fsSL https://ollama.com/install.sh | sh
 RUN curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
 ARG VLLM_VERSION=0.35.0
-RUN uv venv --python 3.12 /opt/inference && uv pip install --no-cache --python /opt/inference/bin/python "vllm==${VLLM_VERSION}" fastapi uvicorn httpx
+RUN uv venv --python 3.12 /opt/inference && uv pip install --no-cache --python /opt/inference/bin/python "vllm==${VLLM_VERSION}" fastapi uvicorn httpx huggingface-hub
 RUN /opt/inference/bin/python -c "import sysconfig, pathlib; p = pathlib.Path(sysconfig.get_path('include')) / 'Python.h'; assert p.is_file(), p" && printf '#include <Python.h>\n' | gcc -x c -fsyntax-only -I"$(/opt/inference/bin/python -c 'import sysconfig; print(sysconfig.get_path("include"))')" -
 ARG N8N_VERSION=1.123.0
 RUN npm install -g --omit=dev n8n@${N8N_VERSION} && n8n --version
@@ -17,6 +17,13 @@ COPY start.sh /opt/stack/start.sh
 COPY gateway.py prepare_model.py /opt/stack/
 COPY supervisord.conf /etc/supervisor/stack.conf
 RUN chmod +x /opt/stack/start.sh
+# Fail the image build on missing runtime commands, Python imports or inconsistent dependencies.
+RUN uv pip check --python /opt/inference/bin/python && \
+    /opt/inference/bin/python -c "import torch, triton, vllm, transformers, huggingface_hub, fastapi, uvicorn, httpx; import sys; sys.path.insert(0, '/opt/stack'); import gateway, prepare_model" && \
+    /opt/inference/bin/vllm --version && \
+    python3 -c "import sqlite3, ctypes, ssl, tempfile" && \
+    bash -ec 'for cmd in curl gcc g++ make ninja ollama node npm n8n pg_config pg_isready psql createdb runuser supervisord realpath stat mktemp sha256sum tar zstd; do command -v "$cmd"; done; for cmd in postgres initdb; do test -x "$(pg_config --bindir)/$cmd"; done; test -f /usr/local/bin/docker-entrypoint.sh; for f in /opt/stack/start.sh /opt/stack/scripts/*.sh; do bash -n "$f"; done' && \
+    ollama --version && n8n --version
 ENV VECTOR_DB=qdrant QDRANT_ENDPOINT=http://127.0.0.1:6333 QDRANT__SERVICE__HOST=127.0.0.1 QDRANT__STORAGE__STORAGE_PATH=/workspace/qdrant/storage QDRANT__TELEMETRY_DISABLED=true
 ENV ENABLE_OLLAMA_FALLBACK=true OLLAMA_NO_CLOUD=1 DISABLE_TELEMETRY=true STORAGE_DIR=/workspace/anythingllm/storage HF_HOME=/workspace/huggingface OLLAMA_MODELS=/workspace/ollama/models OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 LLM_PROVIDER=generic-openai GENERIC_OPEN_AI_BASE_PATH=http://127.0.0.1:4000/v1 GENERIC_OPEN_AI_MODEL_PREF=nemotron GENERIC_OPEN_AI_MODEL_TOKEN_LIMIT=32768
 HEALTHCHECK --interval=30s --timeout=10s --start-period=120s CMD curl -fsS http://127.0.0.1:6333/readyz && curl -fsS http://127.0.0.1:4000/health && curl -fsS http://127.0.0.1:3001/ >/dev/null || exit 1
