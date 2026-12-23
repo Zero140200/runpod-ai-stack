@@ -229,7 +229,7 @@ app = FastAPI(lifespan=lifespan)
 @app.get("/health")
 async def health():
     return {"gateway": "ready", "engine": engine, "model": active_model, "checkpoint": active_checkpoint,
-            "engine_running": bool(proc and proc.returncode is None),
+            "engine_running": bool(proc and proc.returncode is None), "model_ready": bool(active_model and ready(active_model)), "configured_context": int(context),
             "warming_up": busy(), "warming_model": warmup_model, "warmup_error": warmup_error}
 
 
