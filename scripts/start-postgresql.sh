@@ -13,8 +13,14 @@ if [[ "$root" != /workspace/postgresql && -s /workspace/postgresql/data/PG_VERSI
 fi
 # Keep strict database permissions, but isolate failures to this service.
 mkdir -p "$root"
-chmod 700 "$root"
-chown postgres:postgres "$root"
+if ! chmod 700 "$root" || ! chown postgres:postgres "$root"; then
+  echo "PostgreSQL storage does not support required ownership or permissions. Configure persistent compatible POSTGRES_STORAGE_ROOT or POSTGRES_MODE=external." >&2
+  exit 1
+fi
+if [[ -d "$data" && ! -s "$data/PG_VERSION" && -n "$(find "$data" -mindepth 1 -maxdepth 1 -print -quit)" ]]; then
+  echo "Refusing to initialize over nonempty PostgreSQL data directory." >&2
+  exit 1
+fi
 if [ ! -s "$data/PG_VERSION" ]; then
   runuser -u postgres -- initdb -D "$data" --auth-local=peer --auth-host=scram-sha-256
 fi
