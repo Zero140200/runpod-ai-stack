@@ -50,6 +50,8 @@ def model_config(alias):
 MODELS = {alias: model_config(alias) for alias in VLLM_CHECKPOINTS}
 timeout = float(os.getenv("ENGINE_START_TIMEOUT", "1800"))
 context = os.getenv("MODEL_CONTEXT", "32768")
+if not context.isdecimal() or not 1 <= int(context) <= 32768:
+    raise ValueError("MODEL_CONTEXT must be an integer between 1 and 32768")
 
 
 def tool_parser(alias):
@@ -273,7 +275,15 @@ async def models():
 
 @app.post("/v1/chat/completions")
 async def chat(request: Request):
-    body = await request.json()
+    try:
+        body = await request.json()
+    except ValueError:
+        return error(400, "Invalid JSON request", "invalid_request")
+    if isinstance(body, dict):
+        for key in ("max_tokens", "max_completion_tokens"):
+            value = body.get(key)
+            if value is not None and (type(value) is not int or not 1 <= value < int(context)):
+                return error(400, f"{key} must be a positive integer below MODEL_CONTEXT ({context})", "invalid_token_limit")
     alias = body.get("model") if isinstance(body, dict) else None
     if not isinstance(alias, str) or alias not in MODELS:
         log.warning("Rejected unknown model alias; select nemotron or deepseek")
