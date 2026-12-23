@@ -2,6 +2,17 @@
 set -euo pipefail
 export PATH="$(pg_config --bindir):$PATH"
 umask 077
+if [[ "${POSTGRES_MODE:-local}" == external ]]; then
+  : "${DB_POSTGRESDB_HOST:?External PostgreSQL host required}"
+  : "${DB_POSTGRESDB_DATABASE:?External PostgreSQL database required}"
+  : "${DB_POSTGRESDB_USER:?External PostgreSQL user required}"
+  : "${DB_POSTGRESDB_PASSWORD:?External PostgreSQL password required}"
+  export DB_TYPE=postgresdb DB_POSTGRESDB_PORT="${DB_POSTGRESDB_PORT:-5432}"
+  export DB_POSTGRESDB_SSL_ENABLED="${DB_POSTGRESDB_SSL_ENABLED:-true}"
+  export DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED="${DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED:-true}"
+  export N8N_SECURE_COOKIE=true
+  exec n8n start
+fi
 for i in $(seq 1 120); do
   if pg_isready -h /tmp -p 5432 -U postgres >/dev/null; then break; fi
   sleep 2
