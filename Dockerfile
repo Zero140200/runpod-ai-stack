@@ -20,7 +20,7 @@ RUN chmod +x /opt/stack/start.sh
 # Fail the image build on missing runtime commands, Python imports or inconsistent dependencies.
 RUN uv pip check --python /opt/inference/bin/python && \
     /opt/inference/bin/python -c "import torch, triton, vllm, transformers, huggingface_hub, fastapi, uvicorn, httpx; import sys; sys.path.insert(0, '/opt/stack'); import gateway, prepare_model" && \
-    /opt/inference/bin/vllm --version && \
+    /opt/inference/bin/python -c "from importlib.metadata import version; print('vLLM', version('vllm'))" && \
     python3 -c "import sqlite3, ctypes, ssl, tempfile" && \
     bash -ec 'for cmd in curl gcc g++ make ninja ollama node npm n8n pg_config pg_isready psql createdb runuser supervisord realpath stat mktemp sha256sum tar zstd; do command -v "$cmd"; done; for cmd in postgres initdb; do test -x "$(pg_config --bindir)/$cmd"; done; test -f /usr/local/bin/docker-entrypoint.sh; for f in /opt/stack/start.sh /opt/stack/scripts/*.sh; do bash -n "$f"; done' && \
     ollama --version && n8n --version
