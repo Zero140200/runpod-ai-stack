@@ -13,6 +13,9 @@ if [[ "$root" != /workspace/postgresql && -s /workspace/postgresql/data/PG_VERSI
 fi
 # Keep strict database permissions, but isolate failures to this service.
 mkdir -p "$root"
+# Reject known incompatible network filesystems before attempting ownership changes.
+fs=$(stat -f -c %T "$root")
+case "$fs" in fuse*|nfs*|cifs|smb*) echo "PostgreSQL requires compatible persistent block storage or POSTGRES_MODE=external (found $fs)." >&2; exit 1;; esac
 if ! { [[ "$(stat -c %u "$root")" = "$(id -u postgres)" ]] || chown postgres:postgres "$root"; } || ! { [[ "$(stat -c %a "$root")" = 700 ]] || chmod 700 "$root"; } || ! runuser -u postgres -- test -w "$root"; then
   echo "PostgreSQL storage does not support required ownership or permissions. Configure persistent compatible POSTGRES_STORAGE_ROOT or POSTGRES_MODE=external." >&2
   exit 1
