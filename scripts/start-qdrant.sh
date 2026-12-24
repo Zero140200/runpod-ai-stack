@@ -12,7 +12,7 @@ case "${QDRANT_MODE:-local}" in
 esac
 path=${QDRANT__STORAGE__STORAGE_PATH:?Missing storage path}
 mkdir -p "$path"
-if [[ "$(realpath "$path")" != "$(realpath -m /workspace/qdrant/storage)" && -n "$(find /workspace/qdrant/storage -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null || true)" && -z "$(find "$path" -mindepth 1 -maxdepth 1 -print -quit)" ]]; then
+if [[ "$(realpath "$path")" != "$(realpath -m /workspace/qdrant/storage)" && -d /workspace/qdrant/storage && -n "$(find /workspace/qdrant/storage -mindepth 1 -maxdepth 1 -print -quit)" && -z "$(find "$path" -mindepth 1 -maxdepth 1 -print -quit)" ]]; then
   echo "Existing Qdrant storage requires explicit migration before changing paths." >&2
   exit 1
 fi
