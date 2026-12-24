@@ -9,9 +9,15 @@ trap 'rc=$?; echo "Startup failed at line $LINENO (exit $rc)" >&2' ERR
 
 # Ignore obsolete single-model configuration from older templates.
 unset VLLM_MODEL OLLAMA_MODEL FAILBACK_SECONDS
-mkdir -p "$STORAGE_DIR" "$HF_HOME" "$OLLAMA_MODELS" /workspace/logs "$QDRANT__STORAGE__STORAGE_PATH"
+mkdir -p "$STORAGE_DIR" "$HF_HOME" "$OLLAMA_MODELS" /workspace/logs
+# External database mode must not depend on an unused local database directory.
+dirs=("$STORAGE_DIR" "$HF_HOME" "$OLLAMA_MODELS")
+if [[ "${QDRANT_MODE:-local}" == local ]]; then
+  mkdir -p "$QDRANT__STORAGE__STORAGE_PATH"
+  dirs+=("$QDRANT__STORAGE__STORAGE_PATH")
+fi
 # Check required filesystem operations independently.
-for dir in "$STORAGE_DIR" "$HF_HOME" "$OLLAMA_MODELS" "$QDRANT__STORAGE__STORAGE_PATH"; do
+for dir in "${dirs[@]}"; do
   fs=$(stat -f -c %T "$dir")
   probe=$(mktemp "$dir/.stack-probe.XXXXXX")
   if ! chmod 600 "$probe"; then
