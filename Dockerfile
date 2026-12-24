@@ -23,7 +23,7 @@ COPY start.sh /opt/stack/start.sh
 COPY gateway.py prepare_model.py /opt/stack/
 COPY supervisord.conf /etc/supervisor/stack.conf
 RUN chmod +x /opt/stack/start.sh
-RUN python3 -c "from supervisor.options import ServerOptions; o=ServerOptions(); o.realize(['-c','/etc/supervisor/stack.conf']); import shlex; [shlex.split(p.command) for p in o.process_group_configs for p in p.process_configs]"
+RUN mkdir -p /workspace/logs && /usr/bin/python3 -c "from supervisor.options import ServerOptions; o=ServerOptions(); o.realize(['-c','/etc/supervisor/stack.conf']); import shlex; [shlex.split(p.command) for p in o.process_group_configs for p in p.process_configs]"
 # Fail the image build on missing runtime commands, Python imports or inconsistent dependencies.
 RUN uv pip check --python /opt/inference/bin/python && \
     /opt/inference/bin/python -c "import torch, triton, vllm, transformers, huggingface_hub, fastapi, uvicorn, httpx; import sys; sys.path.insert(0, '/opt/stack'); import gateway, prepare_model" && \
