@@ -94,7 +94,48 @@ def mirror_file(src, dst, spec):
             pass
 
 
+def restore_verified_snapshot(checkpoint, stage, mirror, revision):
+    """Reuse only a complete manifest-backed snapshot; never trust partial caches."""
+    root = mirror / hashlib.sha256(checkpoint.encode()).hexdigest()
+    if revision and (len(revision) != 40 or any(c not in "0123456789abcdef" for c in revision)):
+        return False
+    try:
+        candidates = [root / revision] if revision else sorted(
+            root.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        return False
+    for cached in candidates:
+        try:
+            manifest = json.loads((cached / ".verified-snapshot.json").read_text())
+            if manifest["checkpoint"] != checkpoint or manifest["revision"] != cached.name:
+                continue
+            if len(cached.name) != 40 or any(c not in "0123456789abcdef" for c in cached.name):
+                continue
+            files = manifest["files"]
+            if not files or "config.json" not in files:
+                continue
+            plan = [(safe_relative(name), tuple(spec)) for name, spec in files.items()]
+            if not all(verify(cached / rel, *spec) for rel, spec in plan):
+                continue
+            if shutil.disk_usage(stage).free < sum(spec[0] for _, spec in plan) + 5 * GIB:
+                raise RuntimeError("Insufficient local staging disk for cached checkpoint")
+            for rel, spec in plan:
+                dest = stage / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(cached / rel, dest)
+                if not verify(dest, *spec):
+                    raise ValueError("Cached checkpoint copy failed verification")
+            validate_snapshot(stage)
+            log.info("Restored verified checkpoint offline: %s revision=%s", checkpoint, cached.name)
+            return True
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            log.warning("Verified snapshot unavailable: %s", cached.name)
+    return False
+
+
 def prepare(checkpoint, stage, mirror, revision=None):
+    if restore_verified_snapshot(checkpoint, stage, mirror, revision):
+        return
     from huggingface_hub import HfApi, hf_hub_download
     # Pin the entire snapshot to one resolved commit, not a moving main branch.
     for attempt in range(5):
@@ -144,6 +185,21 @@ def prepare(checkpoint, stage, mirror, revision=None):
             raise ValueError(f"Downloaded file failed integrity verification: {rel}")
         mirror_file(dest, cached, spec)
     validate_snapshot(stage)
+    # Publish metadata only after the complete persistent snapshot verifies.
+    if all(verify(persistent / safe_relative(f.rfilename), *spec) for f, spec in plan):
+        manifest = {"checkpoint": checkpoint, "revision": info.sha,
+                    "files": {f.rfilename: spec for f, spec in plan}}
+        tmp = persistent / (".verified-snapshot-" + uuid.uuid4().hex)
+        try:
+            tmp.write_text(json.dumps(manifest), encoding="utf-8")
+            os.replace(tmp, persistent / ".verified-snapshot.json")
+        except OSError:
+            log.warning("Could not publish offline snapshot manifest")
+        finally:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
     log.info("Verified complete checkpoint %s revision=%s", checkpoint, info.sha)
 
 
