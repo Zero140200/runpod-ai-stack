@@ -16,6 +16,18 @@ if [[ "${POSTGRES_MODE:-local}" == external ]]; then
     sleep 2
   done
   pg_isready -h "$DB_POSTGRESDB_HOST" -p "$DB_POSTGRESDB_PORT" -U "$DB_POSTGRESDB_USER" -d "$DB_POSTGRESDB_DATABASE"
+  # pg_isready alone does not validate authentication or TLS.
+  if [[ "$DB_POSTGRESDB_SSL_ENABLED" == true ]]; then
+    if [[ "$DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED" == true ]]; then
+      export PGSSLMODE=verify-full
+      export PGSSLROOTCERT="${PGSSLROOTCERT:-/etc/ssl/certs/ca-certificates.crt}"
+    else
+      export PGSSLMODE=require
+    fi
+  else
+    export PGSSLMODE=disable
+  fi
+  PGPASSWORD="$DB_POSTGRESDB_PASSWORD" PGCONNECT_TIMEOUT=10 psql -X -w -h "$DB_POSTGRESDB_HOST" -p "$DB_POSTGRESDB_PORT" -U "$DB_POSTGRESDB_USER" -d "$DB_POSTGRESDB_DATABASE" -v ON_ERROR_STOP=1 -Atc 'SELECT 1' >/dev/null
   exec n8n start
 fi
 for i in $(seq 1 120); do
