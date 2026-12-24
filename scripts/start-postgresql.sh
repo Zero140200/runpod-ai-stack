@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 export PATH="$(pg_config --bindir):$PATH"
+case "${POSTGRES_MODE:-local}" in local|external) ;; *) echo "Invalid POSTGRES_MODE" >&2; exit 1;; esac
 if [[ "${POSTGRES_MODE:-local}" == external ]]; then
   echo "External PostgreSQL selected; embedded server disabled."
   exec sleep infinity

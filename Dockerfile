@@ -8,6 +8,12 @@ RUN curl -fsSL https://ollama.com/install.sh | sh
 RUN curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
 ARG VLLM_VERSION=0.35.0
 RUN uv venv --python 3.12 /opt/inference && uv pip install --no-cache --python /opt/inference/bin/python "vllm==${VLLM_VERSION}" fastapi uvicorn httpx huggingface-hub
+# Match the precompiled FlashInfer kernels to the vLLM-resolved Python package.
+# Do not independently upgrade torch, CUDA wheels, or FlashInfer.
+RUN set -eu; version="$(/opt/inference/bin/python -c 'from importlib.metadata import version; print(version("flashinfer-python"))')"; \
+    uv pip install --no-cache --python /opt/inference/bin/python "flashinfer-cubin==${version}"; \
+    /opt/inference/bin/python -c 'from importlib.metadata import version; assert version("flashinfer-python") == version("flashinfer-cubin")'
+ENV PATH=/opt/inference/bin:$PATH
 RUN /opt/inference/bin/python -c "import sysconfig, pathlib; p = pathlib.Path(sysconfig.get_path('include')) / 'Python.h'; assert p.is_file(), p" && printf '#include <Python.h>\n' | gcc -x c -fsyntax-only -I"$(/opt/inference/bin/python -c 'import sysconfig; print(sysconfig.get_path("include"))')" -
 ARG N8N_VERSION=1.123.111
 RUN npm install -g --omit=dev n8n@${N8N_VERSION} && n8n --version
