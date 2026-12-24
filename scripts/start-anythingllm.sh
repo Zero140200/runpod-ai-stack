@@ -28,5 +28,5 @@ for ((i=0;i<120;i++)); do
   fi
   sleep 1
 done
-echo 'Qdrant readiness timeout' >&2
-exit 1
+echo 'WARNING: Qdrant readiness timeout; starting AnythingLLM UI in degraded mode. Document embedding and retrieval require a healthy Qdrant endpoint. Existing vector configuration is unchanged.' >&2
+exec /bin/bash /usr/local/bin/docker-entrypoint.sh
