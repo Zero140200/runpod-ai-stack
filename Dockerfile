@@ -8,12 +8,15 @@ RUN curl -fsSL https://ollama.com/install.sh | sh
 RUN curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
 ARG VLLM_VERSION=0.35.0
 RUN uv venv --python 3.12 /opt/inference && uv pip install --no-cache --python /opt/inference/bin/python "vllm==${VLLM_VERSION}" fastapi uvicorn httpx huggingface-hub
+RUN uv pip freeze --python /opt/inference/bin/python > /opt/inference/vllm-resolved.txt
 # Match the precompiled FlashInfer kernels to the vLLM-resolved Python package.
 # Do not independently upgrade torch, CUDA wheels, or FlashInfer.
 RUN set -eu; version="$(/opt/inference/bin/python -c 'from importlib.metadata import version; print(version("flashinfer-python"))')"; \
-    uv pip install --no-cache --python /opt/inference/bin/python "flashinfer-cubin==${version}"; \
+    uv pip install --no-cache --python /opt/inference/bin/python --constraint /opt/inference/vllm-resolved.txt "flashinfer-cubin==${version}"; \
     /opt/inference/bin/python -c 'from importlib.metadata import version; assert version("flashinfer-python") == version("flashinfer-cubin")'
 ENV PATH=/opt/inference/bin:$PATH
+# Validate the resolved CUDA stack without requiring a GPU on the CI runner.
+RUN /opt/inference/bin/python -c "import torch, triton, flashinfer; from importlib.metadata import version; assert torch.version.cuda, 'CUDA-enabled PyTorch required'; assert version('flashinfer-python') == version('flashinfer-cubin'); print('CUDA:', torch.version.cuda, 'Torch:', torch.__version__, 'Triton:', triton.__version__, 'FlashInfer:', version('flashinfer-python'))" && uv pip check --python /opt/inference/bin/python && uv pip freeze --python /opt/inference/bin/python > /opt/inference/installed-dependencies.txt
 RUN /opt/inference/bin/python -c "import sysconfig, pathlib; p = pathlib.Path(sysconfig.get_path('include')) / 'Python.h'; assert p.is_file(), p" && printf '#include <Python.h>\n' | gcc -x c -fsyntax-only -I"$(/opt/inference/bin/python -c 'import sysconfig; print(sysconfig.get_path("include"))')" -
 ARG N8N_VERSION=1.123.111
 RUN npm install -g --omit=dev n8n@${N8N_VERSION} && n8n --version
