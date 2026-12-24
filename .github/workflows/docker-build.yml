@@ -6,21 +6,22 @@ on:
     paths: [.dockerignore, .gitignore, Dockerfile, start.sh, gateway.py, prepare_model.py, supervisord.conf, scripts/**, tests/**, config/**, .github/workflows/docker-build.yml]
 concurrency:
   group: publish-main-container
-  cancel-in-progress: true
+  cancel-in-progress: false
 permissions:
   contents: read
   packages: write
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: python3 -m py_compile gateway.py prepare_model.py && bash -n start.sh
       - run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
           docker system prune -af
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -32,11 +33,13 @@ jobs:
           PYTHONPATH=. /tmp/gateway-test/bin/python -m unittest discover -s tests
           for f in scripts/*.sh; do bash -n "$f" || exit 1; done
       - name: Build and publish directly to GHCR
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           push: true
           platforms: linux/amd64
+          cache-from: type=registry,ref=ghcr.io/zero140200/runpod-ai-stack:buildcache
+          cache-to: type=registry,ref=ghcr.io/zero140200/runpod-ai-stack:buildcache,mode=max,ignore-error=true
           tags: |
             ghcr.io/zero140200/runpod-ai-stack:latest
             ghcr.io/zero140200/runpod-ai-stack:sha-${{ github.sha }}
