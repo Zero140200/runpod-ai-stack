@@ -8,7 +8,7 @@ if [[ "${POSTGRES_MODE:-local}" == external ]]; then
 fi
 root=${POSTGRES_STORAGE_ROOT:-/workspace/postgresql}
 data="$root/data"
-if [[ "$root" != /workspace/postgresql && -s /workspace/postgresql/data/PG_VERSION && ! -s "$data/PG_VERSION" ]]; then
+if [[ "$(realpath -m "$root")" != "$(realpath -m /workspace/postgresql)" && -d /workspace/postgresql/data && -n "$(find /workspace/postgresql/data -mindepth 1 -maxdepth 1 -print -quit)" && ! -s "$data/PG_VERSION" ]]; then
   echo "Existing PostgreSQL database requires explicit migration before changing storage." >&2
   exit 1
 fi
