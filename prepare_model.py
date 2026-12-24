@@ -11,6 +11,7 @@ from pathlib import Path
 import shutil
 import sys
 import uuid
+import time
 
 log = logging.getLogger("model-cache")
 GIB = 1024**3
@@ -96,7 +97,22 @@ def mirror_file(src, dst, spec):
 def prepare(checkpoint, stage, mirror, revision=None):
     from huggingface_hub import HfApi, hf_hub_download
     # Pin the entire snapshot to one resolved commit, not a moving main branch.
-    info = HfApi().model_info(checkpoint, revision=revision, files_metadata=True)
+    for attempt in range(5):
+        try:
+            info = HfApi().model_info(checkpoint, revision=revision, files_metadata=True)
+            break
+        except Exception as exc:
+            # Retry only transport failures; authentication and invalid revisions
+            # must fail immediately rather than masking configuration errors.
+            if not isinstance(exc, OSError) and type(exc).__name__ not in (
+                "ConnectError", "ConnectTimeout", "ReadTimeout", "NetworkError"
+            ):
+                raise
+            if attempt == 4:
+                raise
+            delay = 2 ** (attempt + 1)
+            log.warning("Model metadata connection failed; retrying in %ds", delay)
+            time.sleep(delay)
     if not info.sha or len(info.sha) != 40:
         raise ValueError("Missing immutable model revision")
     files = [f for f in info.siblings if needed(f.rfilename) and (f.size != 0 or f.rfilename.endswith((".json", ".safetensors")))]
