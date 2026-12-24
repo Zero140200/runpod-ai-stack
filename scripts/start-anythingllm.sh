@@ -17,6 +17,19 @@ PY
 if [[ "$backend" != qdrant ]]; then
   exec /bin/bash /usr/local/bin/docker-entrypoint.sh
 fi
+# Do not wait for a local database that the storage guard will reject.
+if [[ "${QDRANT_MODE:-local}" == local ]]; then
+  path=${QDRANT__STORAGE__STORAGE_PATH:-/workspace/qdrant/storage}
+  if [[ -d "$path" ]]; then
+    fs=$(stat -f -c %T "$path")
+    case "$fs" in
+      nfs*|fuse*|cifs|smb*)
+        echo "WARNING: Local Qdrant cannot start on $fs; launching UI without vector readiness. Existing data and backend are unchanged." >&2
+        exec /bin/bash /usr/local/bin/docker-entrypoint.sh
+        ;;
+    esac
+  fi
+fi
 endpoint="${QDRANT_ENDPOINT:-http://127.0.0.1:6333}"
 headers=()
 if [[ -n "${QDRANT_API_KEY:-}" ]]; then
