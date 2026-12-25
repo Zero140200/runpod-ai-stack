@@ -192,6 +192,15 @@ async def start_engine(alias, which, checkpoint):
             result.raise_for_status()
             capability = await client.post("http://127.0.0.1:11434/api/show", json={"model": checkpoint})
             capability.raise_for_status()
+    # Verify actual generation before advertising readiness, not just HTTP health.
+    async with httpx.AsyncClient(timeout=httpx.Timeout(120, connect=10), trust_env=False) as probe:
+        endpoint = "http://127.0.0.1:8000/v1/chat/completions" if which == "vllm" else "http://127.0.0.1:11434/v1/chat/completions"
+        result = await probe.post(endpoint, json={"model": alias if which == "vllm" else checkpoint, "messages": [{"role": "user", "content": "Reply OK."}], "max_tokens": 32, "stream": False})
+        result.raise_for_status()
+        choices = result.json().get("choices", [])
+        if not choices or not isinstance(choices[0].get("message"), dict):
+            raise RuntimeError("Inference readiness probe returned no completion")
+        log.info("Inference readiness probe passed model=%s engine=%s", alias, which)
     engine, active_model, active_checkpoint = which, alias, checkpoint
     log.info("Active engine=%s model=%s checkpoint=%s", which, alias, checkpoint)
 
