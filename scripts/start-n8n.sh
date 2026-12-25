@@ -47,5 +47,6 @@ if ! runuser -u postgres -- psql -h /tmp -Atc "SELECT 1 FROM pg_database WHERE d
   runuser -u postgres -- createdb -h /tmp -O n8n n8n
 fi
 export DB_TYPE=postgresdb DB_POSTGRESDB_HOST=127.0.0.1 DB_POSTGRESDB_PORT=5432 DB_POSTGRESDB_DATABASE=n8n DB_POSTGRESDB_USER=n8n
+PGPASSWORD="$DB_POSTGRESDB_PASSWORD" PGCONNECT_TIMEOUT=10 psql -X -w -h 127.0.0.1 -p 5432 -U n8n -d n8n -v ON_ERROR_STOP=1 -Atc 'SELECT 1' >/dev/null
 export N8N_SECURE_COOKIE=true
 exec n8n start

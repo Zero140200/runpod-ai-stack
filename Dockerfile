@@ -10,7 +10,8 @@ ARG VLLM_VERSION=0.35.0
 RUN uv venv --python 3.12 /opt/inference && uv pip install --no-cache --python /opt/inference/bin/python "vllm==${VLLM_VERSION}" fastapi uvicorn httpx huggingface-hub
 RUN uv pip freeze --python /opt/inference/bin/python > /opt/inference/vllm-resolved.txt
 # Keep vLLM's resolved FlashInfer package. CUBIN is optional; its releases may not match Python post-releases.
-# FlashInfer can compile kernels at runtime when precompiled kernels are unavailable.
+# Runtime JIT additionally requires a compatible CUDA toolkit; imports alone do not prove kernel availability.
+# Do not force FlashInfer on hosts lacking its runtime requirements.
 ENV PATH=/opt/inference/bin:$PATH
 # Validate the resolved CUDA stack without requiring a GPU on the CI runner.
 RUN /opt/inference/bin/python -c "import torch, triton, flashinfer; from importlib.metadata import version; assert torch.version.cuda, 'CUDA-enabled PyTorch required'; print('CUDA:', torch.version.cuda, 'Torch:', torch.__version__, 'Triton:', triton.__version__, 'FlashInfer:', version('flashinfer-python'))" && uv pip check --python /opt/inference/bin/python && uv pip freeze --python /opt/inference/bin/python > /opt/inference/installed-dependencies.txt
@@ -31,7 +32,7 @@ RUN uv pip check --python /opt/inference/bin/python && \
     /opt/inference/bin/python -c "import torch, triton, importlib.util; print('PyTorch:', torch.__version__, 'CUDA build:', torch.version.cuda, 'Triton:', triton.__version__); assert torch.version.cuda is not None, 'CPU-only PyTorch cannot serve NVIDIA GPU models'; print('FlashInfer:', importlib.util.find_spec('flashinfer') is not None)" && \
     ninja --version && gcc --version && \
     python3 -c "import sqlite3, ctypes, ssl, tempfile" && \
-    bash -ec 'for cmd in curl gcc g++ make ninja ollama node npm n8n pg_config pg_isready psql createdb runuser supervisord realpath stat mktemp sha256sum tar zstd; do command -v "$cmd"; done; for cmd in postgres initdb; do test -x "$(pg_config --bindir)/$cmd"; done; test -f /usr/local/bin/docker-entrypoint.sh; for f in /opt/stack/start.sh /opt/stack/scripts/*.sh; do bash -n "$f"; done' && \
+    bash -ec 'for cmd in curl gcc g++ make ninja ollama node npm n8n pg_config pg_isready psql createdb runuser supervisord findmnt realpath stat mktemp sha256sum tar zstd; do command -v "$cmd"; done; for cmd in postgres initdb; do test -x "$(pg_config --bindir)/$cmd"; done; test -f /usr/local/bin/docker-entrypoint.sh; for f in /opt/stack/start.sh /opt/stack/scripts/*.sh; do bash -n "$f"; done' && \
     ollama --version && n8n --version
 ENV VECTOR_DB=qdrant QDRANT_ENDPOINT=http://127.0.0.1:6333 QDRANT__SERVICE__HOST=127.0.0.1 QDRANT__STORAGE__STORAGE_PATH=/workspace/qdrant/storage QDRANT__TELEMETRY_DISABLED=true
 ENV MODEL_CONTEXT=32768 ENABLE_OLLAMA_FALLBACK=true OLLAMA_NO_CLOUD=1 DISABLE_TELEMETRY=true STORAGE_DIR=/workspace/anythingllm/storage HF_HOME=/workspace/huggingface OLLAMA_MODELS=/workspace/ollama/models OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 LLM_PROVIDER=generic-openai GENERIC_OPEN_AI_BASE_PATH=http://127.0.0.1:4000/v1 GENERIC_OPEN_AI_MODEL_PREF=nemotron GENERIC_OPEN_AI_MODEL_TOKEN_LIMIT=32768

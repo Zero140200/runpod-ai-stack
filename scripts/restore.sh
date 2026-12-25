@@ -4,7 +4,10 @@ umask 077
 [[ "${CONFIRM_OFFLINE:-}" == yes ]]
 file="${1:?Specify trusted backup archive}"
 stage="${2:?Specify a new empty staging directory on trusted storage}"
-sha256sum -c "$file.sha256"
+expected=$(awk 'NR==1 {print $1}' "$file.sha256")
+[[ "$expected" =~ ^[a-fA-F0-9]{64}$ ]]
+actual=$(sha256sum -- "$file")
+[[ "${actual%% *}" == "$expected" ]] || { echo "Archive checksum mismatch" >&2; exit 1; }
 # Restore to staging, never directly over live databases. Archive paths are
 # relative to /, so staging contains the original directory hierarchy.
 mkdir -- "$stage"
