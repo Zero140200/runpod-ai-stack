@@ -16,7 +16,13 @@ fi
 mkdir -p "$root"
 # Reject known incompatible network filesystems before attempting ownership changes.
 fs=$(stat -f -c %T "$root")
-case "$fs" in fuse*|nfs*|cifs|smb*) echo "PostgreSQL requires compatible persistent block storage or POSTGRES_MODE=external (found $fs)." >&2; exit 1;; esac
+case "$fs" in
+  nfs*)
+    if [[ "${POSTGRES_ALLOW_NFS:-false}" != true ]] || ! findmnt -n -o OPTIONS -T "$root" | grep -Eq "(^|,)hard(,|$)"; then
+      echo "PostgreSQL NFS requires a verified hard mount and explicit POSTGRES_ALLOW_NFS=true after verifying server-side durable sync exports." >&2; exit 1
+    fi
+    echo "WARNING: PostgreSQL NFS explicitly enabled; operator must verify durable server-side sync exports." >&2;;
+  fuse*|cifs|smb*) echo "PostgreSQL requires compatible persistent block storage or POSTGRES_MODE=external (found $fs)." >&2; exit 1;; esac
 if ! { [[ "$(stat -c %u "$root")" = "$(id -u postgres)" ]] || chown postgres:postgres "$root"; } || ! { [[ "$(stat -c %a "$root")" = 700 ]] || chmod 700 "$root"; } || ! runuser -u postgres -- test -w "$root"; then
   echo "PostgreSQL storage does not support required ownership or permissions. Configure persistent compatible POSTGRES_STORAGE_ROOT or POSTGRES_MODE=external." >&2
   exit 1
