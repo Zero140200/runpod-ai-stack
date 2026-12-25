@@ -1,5 +1,16 @@
 #!/bin/bash
 set -euo pipefail
+# Wait for the gateway HTTP listener, not GPU model loading. Keep UI accessible in degraded mode.
+for ((attempt=0;attempt<30;attempt++)); do
+  if curl --noproxy "*" -fs --max-time 2 http://127.0.0.1:4000/v1/models >/dev/null; then
+    echo "Gateway HTTP listener ready; model readiness is separate."
+    break
+  fi
+  sleep 1
+done
+if ((attempt==30)); then
+  echo "WARNING: Gateway HTTP listener unavailable; chat may fail. Inspect gateway logs." >&2
+fi
 # Match the persisted backend preference used by start.sh.
 backend=$(/usr/bin/python3 - <<'PY'
 import os, re
