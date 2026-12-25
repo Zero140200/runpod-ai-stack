@@ -35,7 +35,11 @@ if [[ "${QDRANT_MODE:-local}" == local ]]; then
     fs=$(stat -f -c %T "$path")
     case "$fs" in
       nfs*|fuse*|cifs|smb*)
-        echo "WARNING: Local Qdrant cannot start on $fs; launching UI without vector readiness. Existing data and backend are unchanged." >&2
+        echo "ERROR: Local Qdrant cannot start on $fs. Set QDRANT_MODE=external with a reachable HTTPS QDRANT_ENDPOINT and API key, or mount supported persistent block storage. Existing data is unchanged." >&2
+        if [[ "${STACK_REQUIRE_VECTOR_READY:-true}" == true ]]; then
+          echo "Refusing to advertise a working AnythingLLM service while its selected vector backend is unavailable. Set STACK_REQUIRE_VECTOR_READY=false only for UI recovery." >&2
+          exit 1
+        fi
         exec /bin/bash /usr/local/bin/docker-entrypoint.sh
         ;;
     esac
@@ -52,5 +56,9 @@ for ((i=0;i<120;i++)); do
   fi
   sleep 1
 done
-echo 'WARNING: Qdrant readiness timeout; starting AnythingLLM UI in degraded mode. Document embedding and retrieval require a healthy Qdrant endpoint. Existing vector configuration is unchanged.' >&2
+echo 'ERROR: Qdrant readiness timeout; verify endpoint, credentials and storage. Existing vector configuration is unchanged.' >&2
+if [[ "${STACK_REQUIRE_VECTOR_READY:-true}" == true ]]; then
+  exit 1
+fi
+echo 'Explicit UI recovery mode: starting without vector readiness.' >&2
 exec /bin/bash /usr/local/bin/docker-entrypoint.sh
