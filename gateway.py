@@ -328,7 +328,7 @@ async def chat(request: Request):
         payload = dict(body)
         payload["model"] = alias if which == "vllm" else active_checkpoint
         url = "http://127.0.0.1:8000/v1/chat/completions" if which == "vllm" else "http://127.0.0.1:11434/v1/chat/completions"
-        client = httpx.AsyncClient(timeout=httpx.Timeout(120, connect=10), trust_env=False)
+        client = httpx.AsyncClient(timeout=httpx.Timeout(float(os.getenv("INFERENCE_READ_TIMEOUT", "600")), connect=10), trust_env=False)
         response = await client.send(client.build_request("POST", url, json=payload), stream=True)
         headers = {"X-Inference-Engine": which, "X-Selected-Model": alias}
         if response.status_code >= 400:
@@ -365,11 +365,15 @@ async def chat(request: Request):
         return error(503, "Inference unavailable; inspect logs", "inference_unavailable")
     finally:
         if not handed_off:
-            if response is not None:
-                await response.aclose()
-            if client is not None:
-                await client.aclose()
-            lock.release()
+            try:
+                if response is not None:
+                    await response.aclose()
+            finally:
+                try:
+                    if client is not None:
+                        await client.aclose()
+                finally:
+                    lock.release()
 
 
 if __name__ == "__main__":
