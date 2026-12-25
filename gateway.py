@@ -300,7 +300,7 @@ async def chat(request: Request):
         # Bound waiting below the AnythingLLM SDK timeout; do not cancel shared warmup.
         if warmup_model == alias and warmup_task is not None:
             try:
-                await asyncio.wait_for(asyncio.shield(warmup_task), timeout=240)
+                await asyncio.wait_for(asyncio.shield(warmup_task), timeout=30)
             except asyncio.TimeoutError:
                 return error(503, "Model still loading; retry after Active engine appears in RunPod logs", "model_loading")
             if not ready(alias):
@@ -319,7 +319,7 @@ async def chat(request: Request):
         payload = dict(body)
         payload["model"] = alias if which == "vllm" else active_checkpoint
         url = "http://127.0.0.1:8000/v1/chat/completions" if which == "vllm" else "http://127.0.0.1:11434/v1/chat/completions"
-        client = httpx.AsyncClient(timeout=httpx.Timeout(580, connect=10), trust_env=False)
+        client = httpx.AsyncClient(timeout=httpx.Timeout(120, connect=10), trust_env=False)
         response = await client.send(client.build_request("POST", url, json=payload), stream=True)
         headers = {"X-Inference-Engine": which, "X-Selected-Model": alias}
         if response.status_code >= 400:
@@ -335,10 +335,19 @@ async def chat(request: Request):
             try:
                 async for chunk in response.aiter_bytes():
                     yield chunk
+            except (httpx.HTTPError, OSError, asyncio.TimeoutError):
+                log.exception("Inference stream interrupted model=%s engine=%s", alias, which)
+                import json
+                yield ("data: " + json.dumps({"error": {"message": "Inference stream interrupted; inspect RunPod logs", "type": "inference_unavailable", "code": "inference_unavailable"}}) + "\n\n").encode()
+                yield b"data: [DONE]\n\n"
             finally:
-                await response.aclose()
-                await client.aclose()
-                lock.release()
+                try:
+                    await response.aclose()
+                finally:
+                    try:
+                        await client.aclose()
+                    finally:
+                        lock.release()
 
         handed_off = True
         return StreamingResponse(stream(), media_type="text/event-stream", headers=headers)
