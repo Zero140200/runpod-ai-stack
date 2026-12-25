@@ -8,6 +8,16 @@ case "${QDRANT_MODE:-local}" in
     exec sleep infinity
     ;;
   local) ;;
+  test-ephemeral)
+    if [[ "${QDRANT_TEST_EPHEMERAL_ACK:-}" != disposable-only ]]; then
+      echo "Disposable Qdrant requires QDRANT_TEST_EPHEMERAL_ACK=disposable-only" >&2; exit 1
+    fi
+    if [[ -n "$(find /workspace/qdrant/storage -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null || true)" ]]; then
+      echo "Existing vector data detected; refusing disposable mode." >&2; exit 1
+    fi
+    export QDRANT__STORAGE__STORAGE_PATH=/tmp/stack-qdrant-disposable
+    echo "WARNING: Disposable Qdrant test mode; vectors will not survive pod replacement. Do not ingest private or production documents." >&2
+    ;;
   *) echo "Invalid QDRANT_MODE" >&2; exit 1;;
 esac
 path=${QDRANT__STORAGE__STORAGE_PATH:?Missing storage path}
