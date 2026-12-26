@@ -1,11 +1,8 @@
-name: Build container
+name: Legacy AnythingLLM rollback build (manual only)
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: [.dockerignore, .gitignore, Dockerfile, start.sh, gateway.py, prepare_model.py, supervisord.conf, scripts/**, tests/**, config/**, .github/workflows/docker-build.yml]
 concurrency:
-  group: publish-main-container
+  group: publish-legacy-rollback-container
   cancel-in-progress: false
 permissions:
   contents: read
@@ -32,14 +29,15 @@ jobs:
           /tmp/gateway-test/bin/pip install fastapi uvicorn httpx
           PYTHONPATH=. /tmp/gateway-test/bin/python -m unittest discover -s tests
           for f in scripts/*.sh; do bash -n "$f" || exit 1; done
-      - name: Build and publish directly to GHCR
+      - name: Build manual rollback image without changing the primary tag
         uses: docker/build-push-action@v7
         with:
           context: .
+          target: legacy
           push: true
           platforms: linux/amd64
           cache-from: type=registry,ref=ghcr.io/zero140200/runpod-ai-stack:buildcache
           cache-to: type=registry,ref=ghcr.io/zero140200/runpod-ai-stack:buildcache,mode=max,ignore-error=true
           tags: |
-            ghcr.io/zero140200/runpod-ai-stack:latest
-            ghcr.io/zero140200/runpod-ai-stack:sha-${{ github.sha }}
+            ghcr.io/zero140200/runpod-ai-stack:anythingllm-legacy
+            ghcr.io/zero140200/runpod-ai-stack:anythingllm-legacy-sha-${{ github.sha }}

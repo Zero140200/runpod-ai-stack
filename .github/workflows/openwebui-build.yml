@@ -1,4 +1,4 @@
-name: Open WebUI candidate build
+name: Open WebUI primary build
 on:
   workflow_dispatch:
   pull_request:
@@ -44,7 +44,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and smoke-test candidate; publish only from main
+      - name: Build and smoke-test primary image; publish only from main
         id: build
         uses: docker/build-push-action@v7
         with:
@@ -52,13 +52,16 @@ jobs:
           target: openwebui
           push: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
           platforms: linux/amd64
-          cache-from: type=registry,ref=ghcr.io/zero140200/runpod-ai-stack:openwebui-buildcache
+          cache-from: |
+            type=registry,ref=ghcr.io/zero140200/runpod-ai-stack:openwebui-buildcache
+            type=registry,ref=ghcr.io/zero140200/runpod-ai-stack:buildcache
           cache-to: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'type=registry,ref=ghcr.io/zero140200/runpod-ai-stack:openwebui-buildcache,mode=max,ignore-error=true' || '' }}
           tags: |
+            ghcr.io/zero140200/runpod-ai-stack:latest
             ghcr.io/zero140200/runpod-ai-stack:openwebui
             ghcr.io/zero140200/runpod-ai-stack:openwebui-sha-${{ github.sha }}
-      - name: Report candidate digest
+      - name: Report primary image digest
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: |
-          printf 'Candidate digest: %s\n' "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Open WebUI image digest: %s\n' "$DIGEST" >> "$GITHUB_STEP_SUMMARY"

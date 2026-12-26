@@ -224,7 +224,7 @@ async def start(alias):
 @asynccontextmanager
 async def lifespan(app):
     # Preload the configured alias on pod startup, without blocking HTTP health checks.
-    alias = os.getenv("GENERIC_OPEN_AI_MODEL_PREF", "nemotron")
+    alias = os.getenv("STACK_DEFAULT_MODEL", os.getenv("GENERIC_OPEN_AI_MODEL_PREF", "nemotron"))
     if os.getenv("PRELOAD_MODEL", "true").lower() in ("1", "true", "yes") and alias in MODELS:
         queue_warmup(alias)
     yield
@@ -299,7 +299,7 @@ async def chat(request: Request):
         return error(400, "Select nemotron or deepseek explicitly", "invalid_model")
     # Do not silently discard tools or pretend a parser supports DeepSeek R1.
     if body.get("tools") and body.get("tool_choice") != "none" and not tool_parser(alias):
-        return error(400, "Selected model has no validated tool parser; use ordinary chat without @agent", "tools_unsupported")
+        return error(400, "Selected model has no validated tool parser; use ordinary chat without tools", "tools_unsupported")
     if busy() or not ready(alias):
         if not busy():
             if warmup_error and warmup_model == alias and time.monotonic() - warmup_failed_at < 60:

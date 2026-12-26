@@ -1,5 +1,5 @@
-FROM qdrant/qdrant:v1.18.0 AS qdrant
-FROM mintplexlabs/anythingllm:latest AS legacy
+FROM qdrant/qdrant:v1.18.0@sha256:b3063c673f3973877c038eeecc392bad5011f072ee7892b56c9a8e204a3bdea9 AS qdrant
+FROM mintplexlabs/anythingllm:latest@sha256:4dab68427a7db7dfeeb1b28a7dab289210a637093187b8040f1d63dc1f65ecdb AS legacy
 USER root
 COPY --from=qdrant /qdrant/qdrant /usr/local/bin/qdrant
 RUN apt-get update && apt-get install -y --no-install-recommends libunwind8 postgresql curl ca-certificates python3 python3-venv zstd supervisor util-linux ninja-build build-essential python3.12-dev && rm -rf /var/lib/apt/lists/*
@@ -41,7 +41,7 @@ ENV N8N_USER_FOLDER=/workspace/n8n N8N_LISTEN_ADDRESS=127.0.0.1 N8N_PORT=5678 N8
 EXPOSE 3001
 ENTRYPOINT ["/opt/stack/start.sh"]
 
-# Independent, opt-in UI image. The default target below preserves AnythingLLM.
+# Primary Open WebUI image. The pinned legacy base provides the known build environment; its UI is never started by this target.
 FROM legacy AS openwebui
 ARG OPEN_WEBUI_VERSION=0.14.3
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libsm6 libxext6 libsndfile1 && rm -rf /var/lib/apt/lists/*
@@ -61,9 +61,9 @@ RUN /opt/openwebui/bin/open-webui serve --help >/dev/null && \
     STACK_ENABLE_QDRANT=false STACK_ENABLE_POSTGRES=false STACK_ENABLE_N8N=false /usr/bin/python3 -c "from supervisor.options import ServerOptions; o=ServerOptions(); o.realize(['-c','/etc/supervisor/openwebui.conf'])"
 # Run a real offline application boot/auth/model-list smoke test with a synthetic gateway.
 RUN --network=none /bin/bash /opt/stack/scripts/smoke-openwebui.sh
-ENV OPEN_WEBUI_DATA_DIR=/workspace/openwebui/data OPEN_WEBUI_PORT=8080 STACK_ENABLE_QDRANT=false STACK_ENABLE_POSTGRES=false STACK_ENABLE_N8N=false
+ENV OPEN_WEBUI_DATA_DIR=/workspace/openwebui/data OPEN_WEBUI_PORT=8080 STACK_ENABLE_QDRANT=false STACK_ENABLE_POSTGRES=false STACK_ENABLE_N8N=false NEMOTRON_ENGINE=vllm DEEPSEEK_ENGINE=vllm ENABLE_OLLAMA_FALLBACK=false STACK_DEFAULT_MODEL=nemotron
 HEALTHCHECK --interval=30s --timeout=15s --start-period=180s CMD /bin/bash /opt/stack/scripts/health-openwebui.sh
 EXPOSE 8080
 ENTRYPOINT ["/opt/stack/scripts/start-openwebui-stack.sh"]
 
-FROM legacy AS default
+FROM openwebui AS default
