@@ -1,0 +1,64 @@
+name: Open WebUI candidate build
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths: [Dockerfile, .dockerignore, start.sh, gateway.py, prepare_model.py, supervisord*.conf, scripts/**, tests/**, config/**, .github/workflows/openwebui-build.yml]
+  push:
+    branches: [main]
+    paths: [Dockerfile, .dockerignore, start.sh, gateway.py, prepare_model.py, supervisord*.conf, scripts/**, tests/**, config/**, .github/workflows/openwebui-build.yml]
+concurrency:
+  group: openwebui-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: CPU regression tests
+        run: |
+          python3 -m venv /tmp/stack-test
+          /tmp/stack-test/bin/pip install fastapi uvicorn httpx
+          PYTHONPATH=. /tmp/stack-test/bin/python -m unittest discover -s tests -v
+          for f in start.sh scripts/*.sh; do bash -n "$f"; done
+          python3 -m py_compile gateway.py prepare_model.py scripts/openwebui-preflight.py
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      - name: Free runner disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+          docker system prune -af
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and smoke-test candidate; publish only from main
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: openwebui
+          push: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+          platforms: linux/amd64
+          cache-from: type=registry,ref=ghcr.io/zero140200/runpod-ai-stack:openwebui-buildcache
+          cache-to: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'type=registry,ref=ghcr.io/zero140200/runpod-ai-stack:openwebui-buildcache,mode=max,ignore-error=true' || '' }}
+          tags: |
+            ghcr.io/zero140200/runpod-ai-stack:openwebui
+            ghcr.io/zero140200/runpod-ai-stack:openwebui-sha-${{ github.sha }}
+      - name: Report candidate digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          printf 'Candidate digest: %s\n' "$DIGEST" >> "$GITHUB_STEP_SUMMARY"

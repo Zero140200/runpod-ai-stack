@@ -1,5 +1,5 @@
 FROM qdrant/qdrant:v1.18.0 AS qdrant
-FROM mintplexlabs/anythingllm:latest
+FROM mintplexlabs/anythingllm:latest AS legacy
 USER root
 COPY --from=qdrant /qdrant/qdrant /usr/local/bin/qdrant
 RUN apt-get update && apt-get install -y --no-install-recommends libunwind8 postgresql curl ca-certificates python3 python3-venv zstd supervisor util-linux ninja-build build-essential python3.12-dev && rm -rf /var/lib/apt/lists/*
@@ -40,3 +40,30 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=120s CMD curl -fsS -H "a
 ENV N8N_USER_FOLDER=/workspace/n8n N8N_LISTEN_ADDRESS=127.0.0.1 N8N_PORT=5678 N8N_DIAGNOSTICS_ENABLED=false N8N_PERSONALIZATION_ENABLED=false N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true
 EXPOSE 3001
 ENTRYPOINT ["/opt/stack/start.sh"]
+
+# Independent, opt-in UI image. The default target below preserves AnythingLLM.
+FROM legacy AS openwebui
+ARG OPEN_WEBUI_VERSION=0.14.3
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libsm6 libxext6 libsndfile1 && rm -rf /var/lib/apt/lists/*
+# Keep the WebUI interpreter and CPU PyTorch separate from the GPU inference venv.
+RUN uv venv --python 3.12 /opt/openwebui && \
+    uv pip install --no-cache --python /opt/openwebui/bin/python --index-url https://download.pytorch.org/whl/cpu "torch==2.9.1" && \
+    uv pip install --no-cache --python /opt/openwebui/bin/python "open-webui[postgres]==${OPEN_WEBUI_VERSION}" "qdrant-client==1.20.0" && \
+    uv pip check --python /opt/openwebui/bin/python && \
+    /opt/openwebui/bin/python -c "import torch, sentence_transformers, qdrant_client; assert torch.version.cuda is None, 'Open WebUI must use CPU PyTorch'" && \
+    uv pip freeze --python /opt/openwebui/bin/python > /opt/openwebui/installed-dependencies.txt
+# Cache public embedding weights at build time, not at a sensitive-document session.
+# The release's default and auxiliary embedding models are kept separate from vLLM.
+RUN HF_HOME=/opt/openwebui-models SENTENCE_TRANSFORMERS_HOME=/opt/openwebui-models TIKTOKEN_CACHE_DIR=/opt/openwebui-models/tiktoken CUDA_VISIBLE_DEVICES="" \
+    /opt/openwebui/bin/python -c "from sentence_transformers import SentenceTransformer; import tiktoken; SentenceTransformer('sentence-transformers/all-MiniLM-L6-v2', device='cpu', trust_remote_code=False); SentenceTransformer('TaylorAI/bge-micro-v2', device='cpu', trust_remote_code=False); tiktoken.get_encoding('cl100k_base')"
+COPY supervisord-openwebui.conf /etc/supervisor/openwebui.conf
+RUN /opt/openwebui/bin/open-webui serve --help >/dev/null && \
+    STACK_ENABLE_QDRANT=false STACK_ENABLE_POSTGRES=false STACK_ENABLE_N8N=false /usr/bin/python3 -c "from supervisor.options import ServerOptions; o=ServerOptions(); o.realize(['-c','/etc/supervisor/openwebui.conf'])"
+# Run a real offline application boot/auth/model-list smoke test with a synthetic gateway.
+RUN --network=none /bin/bash /opt/stack/scripts/smoke-openwebui.sh
+ENV OPEN_WEBUI_DATA_DIR=/workspace/openwebui/data OPEN_WEBUI_PORT=8080 STACK_ENABLE_QDRANT=false STACK_ENABLE_POSTGRES=false STACK_ENABLE_N8N=false
+HEALTHCHECK --interval=30s --timeout=15s --start-period=180s CMD /bin/bash /opt/stack/scripts/health-openwebui.sh
+EXPOSE 8080
+ENTRYPOINT ["/opt/stack/scripts/start-openwebui-stack.sh"]
+
+FROM legacy AS default
