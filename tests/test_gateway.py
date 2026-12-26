@@ -79,6 +79,21 @@ class GatewayTests(unittest.TestCase):
             self.assertEqual(response.json()["error"]["code"], "model_loading")
             start.assert_awaited_once_with("nemotron")
 
+    def test_stack_default_model_supersedes_legacy_preference(self):
+        entered = threading.Event()
+
+        async def block_start(alias):
+            self.assertEqual(alias, "deepseek")
+            entered.set()
+            await asyncio.Future()
+
+        start = AsyncMock(side_effect=block_start)
+        with patch.dict("os.environ", {"STACK_DEFAULT_MODEL":"deepseek"}):
+            with gateway_client(start, preload=True) as client:
+                self.assertTrue(entered.wait(5))
+                self.assertEqual(client.get("/health").json()["warming_model"], "deepseek")
+                start.assert_awaited_once_with("deepseek")
+
     def test_cold_chat_waits_for_selected_model_and_forwards(self):
         for alias in ("nemotron", "deepseek"):
             with self.subTest(alias=alias):

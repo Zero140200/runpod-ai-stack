@@ -7,7 +7,7 @@ dest="${1:?Specify separate trusted backup storage}"
 mkdir -p "$dest"
 file="$dest/stack-$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
 paths=()
-for p in "${STORAGE_DIR:-/workspace/anythingllm/storage}" "${QDRANT__STORAGE__STORAGE_PATH:-/workspace/qdrant/storage}" "${POSTGRES_STORAGE_ROOT:-/workspace/postgresql}" /workspace/n8n; do
+for p in "${OPEN_WEBUI_DATA_DIR:-/workspace/openwebui/data}" "${STORAGE_DIR:-/workspace/anythingllm/storage}" "${QDRANT__STORAGE__STORAGE_PATH:-/workspace/qdrant/storage}" "${POSTGRES_STORAGE_ROOT:-/workspace/postgresql}" /workspace/n8n; do
   if [[ -d "$p" ]]; then
     case "$(realpath "$dest")/" in "$(realpath "$p")/"*) echo "Backup destination must not be inside source" >&2; exit 1;; esac
     paths+=("${p#/}")
